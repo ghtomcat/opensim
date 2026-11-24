@@ -1,0 +1,21 @@
+{
+  "model": "cfm56-5c4",
+  "type": "turbofan",
+  "name": "CFM International CFM56-5C4",
+  "thrust": {
+    "model": "bartel-young+poll-schumann",
+    "takeoffN": 151240,
+    "flatRatedC": 30,
+    "maxContinuousN": 133710,
+    "maxContinuousFlatRatedC": 25,
+    "bypassRatio": 6.6,
+    "tetMaxK": 1700
+  },
+  "sources": {
+    "takeoffN": "EASA TCDS E.003 (CFM56-5B and -5C series), issue 06, 9 Jan 2023, §6.1 Take-off thrust: CFM56-5C4 15 124 daN — sources/easa-tcds-e003-cfm56-5b-5c-issue06.pdf",
+    "flatRatedC": "EASA TCDS E.003 §6.1: constant thrust for ambient temperature below 30 °C",
+    "maxContinuousN": "EASA TCDS E.003 §6.2: maximum continuous 13 371 daN, constant below 25 °C",
+    "bypassRatio": "ICAO Aircraft Engine Emissions Databank v32B (EASA, 11/2026), UID 2CM015: B/P ratio 6.6 — sources/icao-engine-emissions-databank-v32b.xlsx",
+    "tetMaxK": "Poll & Schumann 2024, Aeronautical Journal 128, doi 10.1017/aer.2024.92, Table 1, A343: estimated (TET)max 1,700 K"
+  }
+}

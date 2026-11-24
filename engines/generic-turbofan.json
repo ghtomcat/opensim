@@ -1,0 +1,7 @@
+{
+  "model": "generic-turbofan",
+  "type": "turbofan",
+  "name": "Generic turbofan",
+  "description": "The sim's turbofan before the engine catalogue: the aircraft's performance.thrustMax shared by its engines, following the air density (core/airdata.js). No flat rating, no lapse with speed. Every turbofan without its own file flies on this.",
+  "thrust": { "model": "density" }
+}

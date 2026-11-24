@@ -19,7 +19,8 @@
                                W·sin|γ| (no thrust; the dead propeller's drag, the cooling flaps open)
    ═══════════════════════════════════════════════════════════════ */
 
-import { densityRatio, tasKt } from './airdata.js';
+import { densityRatio, tasKt, machOf } from './airdata.js';
+import { maxThrustN } from './engine-thrust.js';
 
 const DEG = Math.PI / 180;
 const KT  = 0.5144;   // m/s per kt
@@ -51,7 +52,11 @@ export function levelTrim(ac, { iasKt, altFt, flaps = 0, gear = false }) {
                + (gear && !ac.fixedGear ? (p.gearDrag ?? 0) : 0)
                + (p.coolFlapDrag ?? 0)                                  // the cooling flaps open (the load's coolFlap 1)
                + (p.inducedK ?? 0.055) * CL * CL;
-  const share  = Math.max(0, Math.min(1, (q * S * CD) / ((p.thrustMax ?? 1800) * sigma * Math.cos(aoaDeg * DEG))));
+  /* the thrust available at full lever — a turbofan's from core/engine-thrust.js (its engine file), as physics.js */
+  const tAvail = ac?.engine?.type === 'turbofan'
+    ? maxThrustN(ac, { altFt, mach: machOf(iasKt, altFt) }) * Math.max(1, ac.engine.count ?? 1)
+    : (p.thrustMax ?? 1800) * sigma;
+  const share  = Math.max(0, Math.min(1, (q * S * CD) / (tAvail * Math.cos(aoaDeg * DEG))));
 
   if (ac?.engine?.type === 'turbofan') {
     const idle = ac.engine.idleN1 ?? 22;

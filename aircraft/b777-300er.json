@@ -412,6 +412,8 @@
     "type": "turbofan",
     "model": "ge90-115b",
     "count": 2,
+    "installation": { "mDO": 0.811, "ctDO": 0.0264, "sRefM2": 427.8,
+                      "source": "Poll & Schumann 2024, Aeronautical Journal 128, doi 10.1017/aer.2024.92, Tables 1–2, B77W: the design-optimum Mach M_DO, thrust coefficient (C_T)_DO and reference area S_ref — the thrust above Mach 0.2 (core/engine-thrust.js)" },
     "startTime": 54.68,
     "chevrons": false,
     "thrustReverser": true
@@ -463,7 +465,7 @@
     "_note": "Rudder travel ±27° at low speed, full up to 160 kt, then reduced ∝ 1/V² (the moment held) as the 777's flight control computers limit it with airspeed; the rudder pedals steer the nosewheel ±7° (the tiller ±70°) — all from memory / assumed, not from a document; to check against the 777 FCOM / flight controls description. Read by core/yaw.js."
   },
   "performance": {
-    "mass": 220000, "wingArea": 436.8, "thrustMax": 760000,
+    "mass": 220000, "wingArea": 436.8,
     "CL_0": 0.2, "CL_alpha": 4.5, "CL_max": 2.0, "CD_0": 0.018, "inducedK": 0.034,
     "takeoffFlaps": 1, "muRoll": 0.02, "muBrake": 0.4, "gearDrag": 0.012
   },

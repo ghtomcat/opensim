@@ -29,6 +29,8 @@ const engine = object(
        the limits and the normal range from the manual (sourced), or a total-loss system (no pressure) */
     oil: object({ pressurePsi: object({ min: num, normal: arrayOf(num), max: num }), tempC: object({ normal: arrayOf(num), max: num }),
                   system: oneOf('total-loss'), source: str }),
+    /* the aircraft × engine pair's design-optimum values for the thrust above Mach 0.2 (core/engine-thrust.js — Poll & Schumann 2024) */
+    installation: object({ mDO: num, ctDO: num, sRefM2: num }, { required: ['mDO', 'ctDO', 'sRefM2'], doc: { source: str } }),
     chevrons: bool, nacellePaint: arrayOf(num) },   // last two: 3D model
   { doc: { model: str, description: str }, required: ['count'] },
 );
@@ -107,7 +109,8 @@ const recovery = object({
 });
 const performance = object({
   /* fixed-wing force model */
-  mass: num, wingArea: num, wingSpan: num, thrustMax: num, Vr: num,
+  mass: num, wingArea: num, wingSpan: num, Vr: num,
+  thrustMax: num,   // N, all engines — a turbofan with its own engine file takes the file's (core/engine-thrust.js)
   takeoffFlaps: num,   // transport category: the takeoff flap stage (index into flaps) — VR, V2 computed by core/takeoff-perf.js instead of a fixed Vr
   CL_0: num, CL_alpha: num, CL_max: num, CD_0: num, inducedK: num,
   gearDrag: num, coolFlapDrag: num, muRoll: num, muBrake: num, muSide: num,

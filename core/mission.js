@@ -17,6 +17,7 @@ import { maxFlapStage }   from './flaps.js';
 import { levelTrim }      from './trim.js';
 import { cruiseFor }      from './flightplan.js';
 import { resolveAircraftConfig } from './aircraft-config.js';
+import { resolveEngine } from './engine-catalog.js';
 import { check }          from './schema/check.js';
 import { mission as missionSchema }   from './schema/mission.js';
 import { aircraft as aircraftSchema } from './schema/aircraft.js';
@@ -47,6 +48,7 @@ export async function loadMission(missionPath, aircraftPath, setup = null) {
   if (aircraft !== S.aircraft) _checkData(`aircraft/${aircraft.id}.json`, aircraft, aircraftSchema);   // before cockpitCfg is added
 
   aircraft.cockpitCfg = await resolveAircraftConfig(aircraft);   // deep-merged lineage config (comm placement, …)
+  aircraft.engineSpec = await resolveEngine(aircraft);           // the engine catalogue: generic → engines/<model>.json → the aircraft's block
 
   /* Apply initial state from mission. A named start ("start":{runway,at}) derives the
      exact lat/lon/hdg from bundled OurAirports data — overriding the hand-typed coords. */

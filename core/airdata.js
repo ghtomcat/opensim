@@ -54,6 +54,12 @@ export function isaDevC(s = S, fallbackC = null) {
 /** The outside air temperature at altFt, °C */
 export const oatC = (altFt, s = S, fallbackC = null) => _isaC(altFt) + isaDevC(s, fallbackC);
 
+/** p/p₀ at altFt — the ISA pressure ratio scaled by the QNH (the engines' thrust reads it, core/thrust.js) */
+export function pressureRatio(altFt, s = S) {
+  const base = Math.max(0, 1 - 2.2558e-5 * altFt * 0.3048);
+  return Math.pow(base, 5.2559) * ((_surface(s).qnh ?? STD_HPA) / STD_HPA);
+}
+
 /** ρ/ρ₀ at altFt: the ISA pressure ratio scaled by the QNH, over the temperature ratio (ISA + the day's deviation).
  *  ISA exactly without weather — (1 − 2.2558e-5·h)^4.2559, as before (the troposphere's formula, also above 11 km). */
 export function densityRatio(altFt, s = S) {

@@ -19,13 +19,18 @@ import { dirname, join } from 'node:path';
 import { yawModel, yawForces, yawStep, vmcQ, windmillDrag, rudderTravel,
          groundYawStep, tyreLimit, pedalYawRate, ballDeflection, finAngle, tacRudder, tacSwitch } from '../core/yaw.js';
 import { S } from '../core/state.js';
+import { loadAircraft } from './load-aircraft.mjs';
+import { maxThrustN } from '../core/engine-thrust.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const load = (id) => JSON.parse(readFileSync(join(root, 'aircraft', `${id}.json`), 'utf8'));
 const b777 = load('b777-300er');
 const M = yawModel(b777);
 const MASS = b777.performance.mass;
-const T1 = b777.performance.thrustMax / 2;                     // one engine, sea level
+/* One engine's thrust: the GE90-115B's (engines/ge90-115b.json, core/engine-thrust.js) at 125 kt, sea level, ISA — ~415 kN
+   (the rated 514 kN static, less the lapse with speed). Until 2026-11-24 the sim's thrustMax / 2, 380 kN static. */
+b777.engineSpec = loadAircraft('b777-300er').engineSpec;
+const T1 = maxThrustN(b777, { altFt: 0, mach: 125 * 0.5144 / 340.29, oatC: 15, delta: 1 });
 const qOf = (kt) => 0.5 * 1.225 * (kt * 0.5144) ** 2;
 
 /* fly s for t seconds at a fixed speed and inputs */
@@ -73,7 +78,7 @@ test('without rudder the engine-out sideslip settles — the fin holds it, it do
   assert.ok(b.betaDeg > 1 && b.betaDeg < 15, `steady β ${b.betaDeg}°`);
 });
 
-test('V_MC emerges from the geometry: ~130 kt for the 777 at the sim\'s thrust', () => {
+test('V_MC emerges from the geometry: ~138 kt for the 777 at its engine\'s thrust (was ~130 at the sim\'s former 380 kN)', () => {
   const v = Math.sqrt(2 * vmcQ(M, T1) / 1.225) / 0.5144;
   assert.ok(v > 115 && v < 145, `V_MC ${v} kt`);
 });
@@ -156,7 +161,7 @@ test('the fin stalls: linear up to 25°, then the side force falls away', () => 
   assert.ok(finAngle(30 * d) < 25 * d && finAngle(30 * d) > 15 * d);
 });
 
-test('V_MCA: with full rudder ENG 1 out is held at 125 kt — below ~112 kt the fin stalls and the yaw diverges', () => {
+test('V_MCA: with full rudder ENG 1 out is held at 125 kt — below ~121 kt (the GE90 thrust; 116 at the former 380 kN) the fin stalls and the yaw diverges', () => {
   const held = fly(125, { thrust: [0, T1], dead: [true, false], rudder: 1 }, 60);
   assert.ok(held.betaDeg > 0 && held.betaDeg < 10, `125 kt: β ${held.betaDeg}°`);
   const gone = fly(105, { thrust: [0, T1], dead: [true, false], rudder: 1 }, 60);

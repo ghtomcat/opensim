@@ -147,6 +147,8 @@
     "type": "turbofan",
     "model": "cfm56-5c4",
     "count": 4,
+    "installation": { "mDO": 0.786, "ctDO": 0.0281, "sRefM2": 361.6,
+                      "source": "Poll & Schumann 2024, Aeronautical Journal 128, doi 10.1017/aer.2024.92, Tables 1–2, A343: the design-optimum Mach M_DO, thrust coefficient (C_T)_DO and reference area S_ref — the thrust above Mach 0.2 (core/engine-thrust.js)" },
     "startTime": 54.68,
     "idleN1": 23,
     "chevrons": false,
@@ -447,7 +449,6 @@
   "performance": {
     "mass": 200000,
     "wingArea": 361.6,
-    "thrustMax": 604000,
     "CL_0": 0.2,
     "CL_alpha": 4.5,
     "CL_max": 2.0,

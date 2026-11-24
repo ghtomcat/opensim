@@ -48,6 +48,7 @@ import { publishAlerts, clearAlerts } from './alerts.js';
 import { onMissionReset } from './lifecycle.js';
 import { levelTrim } from './trim.js';
 import { oatC, densityRatio } from './airdata.js';
+import { ratedThrustN } from './engine-thrust.js';
 
 /* The causes that limit power, each 0–1, owned by its module (failures.js, battery.js, physics.js) */
 const FACTORS_NONE = Object.freeze({ failure: 1, ice: 1, seizure: 1, battery: 1, crash: 1 });
@@ -151,8 +152,7 @@ const OIL_MIN_PSI = 13;                       // a turbofan's low-oil-pressure l
 const _oat = () => oatC(S.alt ?? 0);                 // the outside air (core/airdata.js — as the cooling model)
 const _rhoRatio = () => densityRatio(S.alt ?? 0);    // the day's ρ/ρ₀
 function _ffMax(eng = _eng()) {
-  const perf = S.aircraft?.performance ?? {};
-  return eng.ffMax ?? 0.0306 * (perf.thrustMax ?? 0) / _count(eng);   // 0.3 lb/(lbf·h) = 0.0306 kg/(N·h)
+  return eng.ffMax ?? 0.0306 * (S.aircraft?.performance || S.aircraft?.engineSpec ? ratedThrustN(S.aircraft) : 0);   // 0.3 lb/(lbf·h) = 0.0306 kg/(N·h), the rated thrust (core/engine-thrust.js)
 }
 
 /* ── Oil pressure (psi) — every engine type, computed here, in one place ──────────────
@@ -206,7 +206,7 @@ function _gaugesAtLoad(state, n1, core, eng, aircraft) {
   const idle = eng.idleN1 ?? 22;
   if (state !== 'running') return { egt: 15, ff: 0, oil: 0 };
   const x = Math.max(0, (n1 - idle) / (100 - idle));
-  const ffMax = eng.ffMax ?? 0.0306 * (aircraft.performance?.thrustMax ?? 0) / _count(eng);
+  const ffMax = eng.ffMax ?? 0.0306 * ratedThrustN(aircraft);
   return { egt: (eng.egtIdle ?? 400) + ((eng.egtTakeoff ?? 850) - (eng.egtIdle ?? 400)) * Math.pow(x, 1.2),
            ff: ffMax * Math.pow(n1 / 100, 2.2), oil: _oilPsi({ core }, eng) ?? 0 };
 }

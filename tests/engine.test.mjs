@@ -22,9 +22,10 @@ import { startRecording, apuStartRecording } from '../core/sound.js';
 import { tickThrust } from '../core/thrust.js';
 import { tickElectrical } from '../core/electrical.js';
 import { tickFuel } from '../core/fuel.js';
+import { loadAircraft } from './load-aircraft.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const load = (id) => JSON.parse(readFileSync(join(here, '..', 'aircraft', `${id}.json`), 'utf8'));
+const load = (id) => loadAircraft(id);   // with its engine spec (the engine catalogue), as a mission loads it
 const AIRCRAFT = readdirSync(join(here, '..', 'aircraft')).filter(f => f.endsWith('.json')).map(f => load(f.slice(0, -5)));
 
 /** Set single engine fields the way the test API does (simSetState): into every engine too */

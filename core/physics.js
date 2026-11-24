@@ -16,6 +16,7 @@ import { indicatedAlt } from './baro.js';
 import { machOf, densityRatio, oatC } from './airdata.js';
 import { trimAoADeg } from './trim.js';
 import { vmoAt } from './limits.js';
+import { maxThrustN, ratedThrustN } from './engine-thrust.js';
 import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
 import { yawModel, yawStep, windmillDrag, groundYawStep, pedalYawRate, tacRudder } from './yaw.js';
@@ -180,13 +181,19 @@ export function tickPhysics(dt) {
        whether it is dead (windmilling) give the thrust moment. */
     const yawM     = yawModel(ac);
     const _engDead = yawM ? _engs.map(e => _share(e) === 0) : null;
-    const _engThrust = () => { const k = T_max * (rho / 1.225) / _engs.length; return _engs.map(e => _share(e) * k); };
+    const _engThrust = () => { const k = T_avail / _engs.length; return _engs.map(e => _share(e) * k); };
 
 
     /* Aircraft constants */
     const S_wing   = perf.wingArea  ?? 16.2;
     const mass     = perf.mass      ?? 1157;
     const T_max    = perf.thrustMax ?? 1800;
+    /* The thrust available at full lever, all engines: a turbofan's from core/engine-thrust.js (its engine file — the
+       sourced model with the lapse with speed and the flat rating — or the generic thrustMax × ρ/ρ₀); the
+       others thrustMax × ρ/ρ₀. T_rated: the static sea-level rating, all engines (the TAC's scale, the reverser). */
+    const _nEng    = S.engines?.length || ac.engine?.count || 1;   // the engines, also before S.engines is built
+    const T_avail  = isTurbofan ? maxThrustN(ac, { altFt: S.alt, mach: machOf(S.spd, S.alt) }) * _nEng : T_max * (rho / 1.225);
+    const T_rated  = isTurbofan ? ratedThrustN(ac) * _nEng : T_max;
     const CL_0     = perf.CL_0     ?? 0.2;
     const CL_alpha = perf.CL_alpha ?? 5.0;
     const CL_max   = perf.CL_max   ?? 1.9;
@@ -197,7 +204,7 @@ export function tickPhysics(dt) {
     /* TAC (core/yaw.js tacRudder): the rudder that cancels a thrust asymmetry, lagged — added to
        the pedals and the trim wherever the rudder acts below. */
     if (yawM?.tac) {
-      const tgt = tacRudder(yawM, { thrust: _engThrust(), rated: T_max / _engs.length, q, ias: S.spd,
+      const tgt = tacRudder(yawM, { thrust: _engThrust(), rated: T_rated / _nEng, q, ias: S.spd,
                                     reverser: !!S.thrustReverser, off: !!S.tacOff });
       const cur = S.tacRudder ?? 0;
       newTacRudder = cur + (tgt - cur) * Math.min(1, dt / (yawM.tac.lagS ?? 1));
@@ -360,8 +367,8 @@ export function tickPhysics(dt) {
     const CD    = CD_0_eff + sbCD + k_ind * CL_b * CL_b * geK;           // … spoilers + induced (cut near the ground)
     const L     = q * S_wing * CL;
     const D     = q * S_wing * CD + windmillDrag(yawM, q, _engDead);   // + a dead engine's windmilling drag (measured airframes)
-    const T     = isTurbofan ? engShare * T_max * (rho / 1.225)                 // the engines' mean N1 share (above)
-                             : throttle * T_max * (rho / 1.225) * engShare;     // the lever × the engines' mean power
+    const T     = isTurbofan ? engShare * T_avail                               // the engines' mean N1 share (above) × the thrust available
+                             : throttle * T_avail * engShare;                   // the lever × the engines' mean power
     const W     = mass * 9.81;
 
     const wowLatch = S.wow && (S.vs ?? 0) < -50;  // latch only when landing (descending), not takeoff
@@ -403,7 +410,7 @@ export function tickPhysics(dt) {
       /* Thrust reverser — real reverse-thrust force while deployed (auto-out >60 kt), spooled
          over ~2.5 s. Lets the reverser do the high-speed work, brakes less, like real ops. */
       const _revFrac    = perf.reverserFrac ?? 0.30;
-      const revThrust   = S.thrustReverser ? _revFrac * T_max * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
+      const revThrust   = S.thrustReverser ? _revFrac * T_rated * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
       const F_net     = T - D - (muGround + braking * muBrake * _brakeLevel * _brakeRamp) * W - revThrust;
       let   newSpd_ms = Math.max(0, spd_ms_gnd + F_net / mass * dt);
       /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust

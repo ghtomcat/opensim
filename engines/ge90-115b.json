@@ -1,0 +1,21 @@
+{
+  "model": "ge90-115b",
+  "type": "turbofan",
+  "name": "General Electric GE90-115B",
+  "thrust": {
+    "model": "bartel-young+poll-schumann",
+    "takeoffN": 513950,
+    "flatRatedC": 30,
+    "maxContinuousN": 489300,
+    "maxContinuousFlatRatedC": 25,
+    "bypassRatio": 6.96,
+    "tetMaxK": 1730
+  },
+  "sources": {
+    "takeoffN": "EASA TCDS IM.E.002 (GE90 series), issue 05, 5 Mar 2023, §6 Ratings: take-off 51 395 daN (115 540 lbf), sea-level static — sources/easa-tcds-im-e002-ge90-issue05.pdf",
+    "flatRatedC": "EASA TCDS IM.E.002 §6: take-off flat rating ambient temperature 30 °C (86 °F)",
+    "maxContinuousN": "EASA TCDS IM.E.002 §6: maximum continuous 48 930 daN (110 000 lbf), flat rated to 25 °C (77 °F)",
+    "bypassRatio": "ICAO Aircraft Engine Emissions Databank v32B (EASA, 11/2026), UID 07P27GE240: B/P ratio 6.9648 — sources/icao-engine-emissions-databank-v32b.xlsx",
+    "tetMaxK": "Poll & Schumann 2024, Aeronautical Journal 128, doi 10.1017/aer.2024.92, Table 1, B77W: estimated (TET)max 1,730 K — sources/poll-schumann-2024-turbofan-performance-aerj.pdf"
+  }
+}

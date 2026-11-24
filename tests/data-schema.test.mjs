@@ -18,6 +18,7 @@ import { check } from '../core/schema/check.js';
 import { mission } from '../core/schema/mission.js';
 import { catalog } from '../core/schema/catalog.js';
 import { aircraft } from '../core/schema/aircraft.js';
+import { engine } from '../core/schema/engine.js';
 import { KNOWN, unknownErrors } from '../core/schema/known.js';
 import { electricalLayout } from '../core/electrical.js';
 import { maxFlapStage } from '../core/flaps.js';
@@ -37,6 +38,7 @@ function expectValid(file, schema) {
 for (const f of jsonIn('missions')) test(`missions/${f}`, () => expectValid(`missions/${f}`, mission));
 test('missions/catalog.json', () => expectValid('missions/catalog.json', catalog));
 for (const f of jsonIn('aircraft')) test(`aircraft/${f}`, () => expectValid(`aircraft/${f}`, aircraft));
+for (const f of jsonIn('engines')) test(`engines/${f}`, () => expectValid(`engines/${f}`, engine));
 
 /* ── Catalog ↔ mission files ── The card's labels may differ from the mission (short vs full title);
    the facts may not. */
