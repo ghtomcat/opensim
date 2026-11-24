@@ -243,7 +243,7 @@ One object on every winged aircraft. Rockets and robots have none.
 |---|---|
 | `type` | **Required.** `turbofan` (switches on the N1 spool, A/THR, electrical, hydraulics), `turboprop`, `turbojet`, `piston`, `electric`. The engine model's rpm, fuel flow and the panel's readings follow it. |
 | `count` | Number of engines. **Required.** Sizes the pedestal levers, overhead, ECAM. |
-| `model` | Engine id (`io-360`, `trent-xwb`). Documentation for now. |
+| `model` | Engine id (`io-360`, `trent-xwb`) — its file in the engine catalogue, `engines/<model>.json`, if one exists (below). |
 | `description` | Human-readable description. Documentation. |
 | `idleN1` | Turbofan idle N1 (%). |
 | `idleRpm`, `maxRpm` | A piston, rotary, turboprop or turbojet engine's rpm at idle and at full throttle (`core/engine.js`); the sound of the impulse engines takes them too. |
@@ -256,6 +256,24 @@ One object on every winged aircraft. Rockets and robots have none.
 | `starter` | `electric` — the starter needs BAT on (C172, DR400). Absent → no power condition. |
 | `chevrons` | Draws chevron serrations on the nozzle. |
 | `thrustReverser` | Enables the thrust reverser (and its cascade overlay on landing). |
+| `installation` | A turbofan with its own engine file: `{ mDO, ctDO, sRefM2, source }` — the aircraft × engine pair's design-optimum Mach, thrust coefficient and reference area from Poll & Schumann 2024, Tables 1–2 (the thrust above Mach 0.2). |
+
+### The engine catalogue (`engines/<model>.json`)
+
+An engine is shared by the aircraft that carry it, so its values live in its own file, named by `engine.model`. At load (`core/engine-catalog.js`) the aircraft's engine is merged: `engines/generic-<type>.json` → `engines/<model>.json` → the aircraft's own `engine` block (an override, e.g. a derated variant), into `aircraft.engineSpec`. An engine without its own file flies on the generic one — the sim's behaviour before the catalogue. Schema: `core/schema/engine.js`.
+
+Step 1 (2026-11-24) holds a turbofan's thrust (`core/engine-thrust.js`):
+
+```json
+{
+  "model": "ge90-115b", "type": "turbofan", "name": "General Electric GE90-115B",
+  "thrust": { "model": "bartel-young+poll-schumann", "takeoffN": 513950, "flatRatedC": 30,
+              "maxContinuousN": 489300, "maxContinuousFlatRatedC": 25, "bypassRatio": 6.96, "tetMaxK": 1730 },
+  "sources": { "takeoffN": "EASA TCDS IM.E.002 …", "flatRatedC": "…", "bypassRatio": "ICAO engine emissions databank …", "tetMaxK": "Poll & Schumann 2024, Table 1 …" }
+}
+```
+
+Every value from a source, each named in `sources` (the schema checks): the takeoff thrust and flat rating from the engine's EASA type certificate, the bypass ratio from the ICAO Aircraft Engine Emissions Databank, the turbine entry temperature from Poll & Schumann's Table 1. The aircraft then drops `performance.thrustMax` and adds `engine.installation`. Without the paper's values for the aircraft (not in its tables) the engine stays generic — or its parameters are estimated from the bypass ratio and marked so (a later step). The plan: issues.md, *Engine values are generic — an engine catalogue per model*.
 
 ---
 
@@ -392,7 +410,7 @@ Required when `manualControl: true`. Drives the aerodynamic flight model.
 |---|---|---|
 | `mass` | kg | MTOW |
 | `wingArea` | m² | Reference wing area |
-| `thrustMax` | N | Maximum static thrust |
+| `thrustMax` | N | Maximum static thrust, all engines — a turbofan with its own engine file takes the file's instead |
 | `CL_0` | — | Zero-AoA lift coefficient |
 | `CL_alpha` | /rad | Lift curve slope |
 | `CL_max` | — | Stall lift coefficient |

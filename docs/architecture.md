@@ -39,6 +39,8 @@ OpenSim/
 │                      crew/ATC voice, sound synthesis, input, telemetry
 │
 │   ── PRESENTATION: everything the user sees ───────────────────────
+├── engines/           The engine catalogue: one file per engine model (engines/<model>.json),
+│                      shared by the aircraft that carry it — core/engine-catalog.js
 ├── display/           Canvas instruments, cockpit panels, 3D outside view, maps,
 │   │                  kneeboard
 │   └── svg/           Vector art (Falcon 9 stages, Dragon) used by rocket displays
@@ -298,7 +300,7 @@ that simulates and draws it. Read these first when opening an unfamiliar aircraf
 | Group | Fields | Consumer |
 |---|---|---|
 | **Identity** | `id`, `name`, `manufacturer`, `family`, `model`, `subtype`, `registration`, `callsign`, `icaoType`, `crewLang` | picker, COM/ATC (`callsign`), `core/crew.js` (`crewLang`) |
-| **Flight model** | `performance {mass, wingArea, thrustMax, CL_0, CL_alpha, CL_max, CD_0, …}` (also solved for the trim — `core/trim.js`), `envelope {cruiseAlt, maxAlt, cruiseSpd, cruiseMach, maxSpd, spdProfile, vne | vmo, mmo, limitsSource}` (the limits: `core/limits.js` — the maximum operating speed, the lower of VMO and MMO's IAS, for the A/THR's cap, the PFD's barber pole and master warning, and the crash), `handling {rollRate, pitchRate, maxBank, maxPitch, rudderMaxDeg, rudderLimitKt}`, `inertia {Izz}`, `flaps [{label, dCL_0, dCL_max, dCD_0}]`, `thrustProfiles` (a turbofan's thrust-lever detents only — a propeller's throttle has none), `approachSpeed`, `autobrake`, `rotaryEngine`; `balance {noseGearLoadShare}` (nominal CG) and the `dimensions` below that `core/airframe.js` reads | `core/physics.js`, `airframe.js`, `thrust.js`, `managed-speed.js`, `vnav.js`, `input.js`, pedestal/levers |
+| **Flight model** | `performance {mass, wingArea, thrustMax (a turbofan with its own engine file: the file's), CL_0, CL_alpha, CL_max, CD_0, …}` (also solved for the trim — `core/trim.js`), `envelope {cruiseAlt, maxAlt, cruiseSpd, cruiseMach, maxSpd, spdProfile, vne | vmo, mmo, limitsSource}` (the limits: `core/limits.js` — the maximum operating speed, the lower of VMO and MMO's IAS, for the A/THR's cap, the PFD's barber pole and master warning, and the crash), `handling {rollRate, pitchRate, maxBank, maxPitch, rudderMaxDeg, rudderLimitKt}`, `inertia {Izz}`, `flaps [{label, dCL_0, dCL_max, dCD_0}]`, `thrustProfiles` (a turbofan's thrust-lever detents only — a propeller's throttle has none), `approachSpeed`, `autobrake`, `rotaryEngine`; `balance {noseGearLoadShare}` (nominal CG) and the `dimensions` below that `core/airframe.js` reads | `core/physics.js`, `airframe.js`, `thrust.js`, `managed-speed.js`, `vnav.js`, `input.js`, pedestal/levers |
 | **Rocket model** | `performance {massWet, stages[], payload, fpaProfile[], recovery{}, …}`, `ignitionTime`, `staging`, `gridFins`, `landingLegs` | `core/rocket.js`, rocket displays |
 | **Other vehicle models** | `specs` (robot), `joints`, `links` (robot arm/dog) | `display/robot_arm.js`, `display/yertle_quadruped.js` |
 | **Systems** | `tanks`, `fuelBurn`, `hasCarbHeat`; `cooling {type, ambient, normal, redline, …}` + `coolingSystem`; `electrical`; `hydraulics`; `fuelSystem`; `battery` | `core/fuel.js`, `core/physics.js` (heat balance), `core/failures.js`, `core/electrical.js`, `core/hydraulics.js`, `core/fuel-system.js`, `core/battery.js` |
@@ -381,7 +383,7 @@ rudder that cancels the thrust moment (above 10 % asymmetry and 80 kt, not rever
 added to the pedals and trim in `S.tacRudder` — not to the nosewheel; the overhead's
 THRUST ASYM COMP switch (`S.tacOff`) turns it off. With symmetric thrust and
 no rudder it gives exactly nothing, so aircraft and flights without an asymmetry are
-unchanged; V_MC is not a parameter, it follows (the 777: ~112 kt in the sim with 5° bank; `vmcQ()`, the zero-sideslip formula, ~132 kt).
+unchanged; V_MC is not a parameter, it follows from the engine's thrust (the 777 with the GE90-115B's — `engines/ge90-115b.json`, ~415 kN at 125 kt: wings level and full rudder it departs below ~121 kt; `vmcQ()`, the zero-sideslip formula, ~138 kt; at the former 380 kN 116 and ~132 kt).
 
 Measured so far: the 777-300ER (DWG × 500.7, cross-checked against Boeing's ACAP
 D6-58329-2 Rev G; the sources in the fields' notes). The A340 has its tail under the same
@@ -787,7 +789,13 @@ the centre of mass; attitude isn't produced by moments.
   field gates SPD BRK on the pedestal and the `S` key). Flap coefficients ramp over ~9 s per stage. Ground
   effect cuts induced drag and adds up to ~4 % lift within one wingspan.
 - **Thrust:** summed over the engines (`S.engines`), each running engine contributing its
-  share of `T_max`. Turbofans `(N1/100)^1.8·ρ/ρ₀` — a turbofan's power acts through its N1
+  share of the thrust available. Turbofans `(N1/100)^1.8` × the thrust available at full lever
+  from `core/engine-thrust.js` — the engine's file (`engines/<model>.json`, merged at load by
+  `core/engine-catalog.js` into `aircraft.engineSpec`): with sourced values the rated thrust
+  and flat rating (EASA TCDS), Bartel & Young's lapse with Mach below M 0.2 and Poll &
+  Schumann's thrust from the turbine entry temperature above M 0.4, blended between; without
+  its own file the generic one, `thrustMax · ρ/ρ₀` (the sim's model before the catalogue).
+  The trim and the fuel flow read the same. A turbofan's power acts through its N1
   (`core/engine.js` caps N1 by the power available; a failed engine's fan runs down).
   The others use their power lever (`S.lever`, §9.2), linear — thrust = lever × the engine's
   power (the real curve comes with manifold pressure and rpm). An engine that isn't running gives nothing. The shares are
