@@ -689,7 +689,7 @@ export function tickPhysics(dt) {
      target = first network node, aligned toward the next node (taxi-out heading).
      Absolute interpolation from the captured stand pose, so no drift. ── */
   let pbLat = newLat, pbLon = newLon, pbHdg = newHdg, pbPatch = {};
-  if (S.pushbackStart && !S.pushbackDone) {               // override the pose only while the push is in progress
+  if (S.pushbackStart != null && !S.pushbackDone) {               // override the pose only while the push is in progress
     if (!S.pushbackTo) {                                  // capture the two-phase path once, on the first frame
       const _gr = ac?.gear || {}, NM_M = 1852;            // model units: 1 NM = 1852 m
       const _nx = _gr.nose?.x, _mx = _gr.main?.x;         // gear stations fwd of the model origin (NM)
@@ -703,7 +703,7 @@ export function tickPhysics(dt) {
     if (path) {
       const PB_DELAY = 6000;                              // wait for the bridge to clear
       const PB_DUR = Math.max(12000, Math.min(45000, path.len * 250));   // pace by main-gear travel
-      let p = (performance.now() - S.pushbackStart - PB_DELAY) / PB_DUR;
+      let p = (((S.time ?? 0) - S.pushbackStart) * 1000 - PB_DELAY) / PB_DUR;   // sim time — pause holds the push (until 2026-12-13 the wall clock)
       p = Math.max(0, Math.min(1, p));
       if (p > 0) {
         const pose = pushbackPose(path, p);

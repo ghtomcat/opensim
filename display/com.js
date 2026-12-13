@@ -285,15 +285,15 @@ function _renderXpdrStatus() {
 const _REQUESTS = [
   { id: 'pushback', label: 'Pushback',
     when: () => S.wow && (S.spd ?? 0) < 1 && !!S.mission?.start?.stand
-             && S.engineState !== 'running' && !S.pushbackStart,
+             && S.engineState !== 'running' && S.pushbackStart == null,
     pm:   (cs, gate) => `Ground, ${cs}, stand ${gate}, request pushback`,
     atc:  cs => `${cs}, pushback approved, advise ready to taxi`,
-    run:  () => { S.pushbackStart = performance.now();      // bridge retracts; push motion follows after the 6 s clear delay
+    run:  () => { S.pushbackStart = S.time ?? 0;            // sim seconds — bridge retracts; push motion follows after the 6 s clear delay
                   setTimeout(() => speakPM('Releasing brakes'), 5000);   // crew callout, then the park brake comes off
                   setTimeout(() => { S.parkBrake = false; }, 5700); } },
 
   { id: 'taxi', label: 'Taxi',
-    when: () => S.wow && (S.spd ?? 0) < 5 && !!S.pushbackStart && !!S.taxiClearance && !S.taxiClearance.arr,
+    when: () => S.wow && (S.spd ?? 0) < 5 && S.pushbackStart != null && !!S.taxiClearance && !S.taxiClearance.arr,
     pm:   cs => `${cs}, ready to taxi`,
     atc:  cs => { const t = S.taxiClearance || {};
                   const rwy = t.rwy ? ` runway ${t.rwy}${t.at ? ` at ${t.at}` : ''}` : '';   // at = intersection departure
@@ -302,7 +302,7 @@ const _REQUESTS = [
     run:  () => {} },
 
   { id: 'cross', label: 'Cross runway',
-    when: () => { if (!(S.wow && (S.spd ?? 0) < 25 && S.pushbackStart && S.taxiClearance && !S.taxiClearance.arr)) return false;
+    when: () => { if (!(S.wow && (S.spd ?? 0) < 25 && S.pushbackStart != null && S.taxiClearance && !S.taxiClearance.arr)) return false;
                   const r = _crossingRunway(); return !!r && !(S.crossedRunways || []).includes(r.ref); },
     pm:   cs => { const r = _crossingRunway(); return `${cs}, holding short runway ${r?.ref ?? ''}, request crossing`; },
     atc:  cs => { const r = _crossingRunway(); return `${cs}, cross runway ${r?.ref ?? ''}, no delay`; },

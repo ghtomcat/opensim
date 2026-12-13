@@ -2779,7 +2779,7 @@ export function renderTerrain(canvas, { outsideView = false, cxOverride = null, 
       if (!gates) continue;
       const _covered = BRIDGE_COVERAGE[ic], _terms = TERMINALS[ic];
       const _ownStand = S.mission?.start?.stand;          // your gate → pushback retracts its bridge
-      const _pbR = S.pushbackStart ? Math.min(1, (performance.now() - S.pushbackStart) / 6000) : 0;
+      const _pbR = S.pushbackStart != null ? Math.min(1, ((S.time ?? 0) - S.pushbackStart) / 6) : 0;   // sim seconds
       /* Numeric/unclustered airport with real OSM terminals (e.g. EDDM, gates 101…): the
          letter-cluster found no contact gates, so derive them by terminal proximity instead —
          let every gate reach the ray-cast below, which only draws a bridge where a terminal wall
@@ -2946,9 +2946,9 @@ export function renderTerrain(canvas, { outsideView = false, cxOverride = null, 
     /* ── Pushback tug + tow bar ── a low vehicle at the nose that pushes with the
        aircraft, then disconnects and drives away. Drawn in the aircraft's own
        (fwd=nose, side=left) frame, anchored at the origin and offset to the nose gear. */
-    if (S.pushbackStart && S.pushbackTo) {
+    if (S.pushbackStart != null && S.pushbackTo) {
       const PB_DELAY = 6000, PB_DUR = Math.max(12000, Math.min(45000, (S.pushbackTo.len ?? 60) * 250));
-      const tms = performance.now() - S.pushbackStart;
+      const tms = ((S.time ?? 0) - S.pushbackStart) * 1000;   // ms of sim time since the request
       const appear = 2200, pushEnd = PB_DELAY + PB_DUR, gone = pushEnd + 5200;
       if (tms > appear && tms < gone) {
         const _dpr = devicePixelRatio || 1, _nightF = 1 - dayFrac;
@@ -2957,7 +2957,7 @@ export function renderTerrain(canvas, { outsideView = false, cxOverride = null, 
         const barLen = 6.5, bodyLen = 6.8, bodyW = 2.9, tugTongue = 4.6;
 
         // two-link trailer tug path (nose gear → bar → tug body), rebuilt once per pushback
-        if (_tugKey !== S.pushbackStart) { _tugPath = computeTugPath(S.pushbackTo, noseFwdM, barLen, tugTongue); _tugKey = S.pushbackStart; }
+        if (_tugKey !== S.pushbackTo) { _tugPath = computeTugPath(S.pushbackTo, noseFwdM, barLen, tugTongue); _tugKey = S.pushbackTo; }   // once per pushback (its path object)
         const p = Math.max(0, Math.min(1, (tms - PB_DELAY) / PB_DUR));
         const pose = tugPose(_tugPath, pushbackDist(S.pushbackTo, p));   // { N: nose gear, H: tug hitch, hdg }
 
