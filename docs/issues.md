@@ -122,6 +122,23 @@ Traced frame by frame (60 Hz), the 777 in a 30 kt headwind, flaps 5 / 30:
 
 **Fixed (2026-12-13).** On the wheels the pitch target is never below the ground attitude (0° — the sim's for every aircraft, taildraggers included) and the pitch can't move below it; after a nose-low touchdown it can't go lower and the target brings it up (no step). Above VR the pilot can only rotate up — pushing forward keeps the nose on the runway. Measured (777, flaps 5, TOGA, stick fully forward from 150 kt): the attitude stays at 0°, still on the wheels at 200 kt; pulled back, it lifts off at 203 kt. With flaps 30 it still floats off at 0° at ~153 kt — the flap lift alone carries the weight at that attitude (0.2 + 1.05 = 1.25); airborne, the pushed stick lowers the nose — the flap-lift entry. `tests/physics.spec.js` holds it. **Left:** the other end of the range on the wheels, the tail strike (the 777's angle from its ACAP's ground clearances, with a consequence) — noted under *No takeoff configuration warning*.
 
+### The brakes acted on the full weight, not on the wheels' load — the ground spoilers changed nothing (fixed)
+*Found 2026-12-13 (an audit of physically impossible states, Markus) · `core/physics.js` (the ground roll's friction)*
+
+**Cause (verified).** The ground roll's friction and brakes were `(μ_roll + μ_brake · level) · W` — the full weight, whatever the wing still carried. A brake can't do more than μ × the load on the wheels, W − L; at 140 kt with flaps 30 the 777's wing carries ~80 % of the weight, and dumping that lift onto the wheels is the ground spoilers' main job — here they only added their drag: full brakes from 140 kt stopped in 541 m with the spoilers out, 561 m with them in.
+
+**Fixed (2026-12-13).** The friction and the brakes act on `N = max(0, W − L)` (L with the spoilers' lift dump and the ground effect). Measured (777, flaps 30, from 140 kt, calm, before → after): full brakes, spoilers out 541 → 656 m (~0.4 g), spoilers in 561 → 967 m; autobrake MED 874 → 1,063 m, MAX 541 → 656 m; the takeoff run (flaps 5) 1,054 → 1,042 m (less rolling friction as the lift builds). The full suites unchanged. `tests/physics.spec.js` holds it. For stage 2 of *Takeoff performance*: the stop case's distance stands on this.
+
+### Contact without consequence — a belly landing, the tyres' side grip, a wing or nacelle strike
+*Found 2026-12-13 (the same audit) · `core/physics.js` (the crash checks: only hard landing, overspeed, terrain; the ground steering), `core/yaw.js` (the tyre grip — the 777 only)*
+
+Measured in the probe:
+- **A belly landing.** The 777 touching down with the gear up rolls on at 143 kt as on its wheels — brakes, steering, no damage. (Raising the gear on the ground is refused — correct.)
+- **The tyres' side grip** — only the aircraft with the measured yaw model (the 777) have it (`pedalYawRate`, `tyreLimit`). The others (A350, A340, 737, …) turn on the nosewheel as hard as the steering asks: the A350 at 100 kt, full steering — 11.6°/s, 1.09 g sideways, no skid; tyres give ~0.5–0.7 g.
+- **A wing or nacelle strike.** The 777 touching down at ~10° of bank is rolled level within 0.3 s, nothing checked; its nacelle (and wingtip) strike angles are in its ACAP's ground clearances, as the tail-strike angle.
+
+**Fix:** with the tail strike (*On the wheels the nose went below the ground attitude* — its other end), one set of contact limits from the airport-planning documents (tail, nacelle, wingtip angles; the gear down for a landing), each with its consequence (damage, a crash, the belly's friction and no brakes or steering); the side grip for every aircraft (from the tyre's friction, the 777's `muSide`, without the yaw model's moments). **Done when:** a gear-up landing, a turn at speed, a 10° banked touchdown and an over-rotation each end as they would — a slide, a skid, a strike.
+
 ### The jets bank at 30°/s and pitch at 5°/s — no `handling` block, the defaults
 *Found 2026-11-15 (with the angular-rate fix) · `aircraft/*.json` `handling {rollRate, pitchRate}`, `tickPhysics()` (defaults 30 and 5 °/s)*
 

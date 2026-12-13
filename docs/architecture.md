@@ -812,7 +812,8 @@ the centre of mass; attitude isn't produced by moments.
   frame, derived again from the IAS when something else set the speed); the IAS follows from it
   plus the wind along the nose, through the day's air — standing in a 15 kt headwind it reads 15,
   a headwind shortens the run and the rollout; a crosswind doesn't drift the wheels (until
-  2026-12-13 the IAS itself was integrated and the wind did nothing on the ground). `S.gs` is also
+  2026-12-13 the IAS itself was integrated and the wind did nothing on the ground). The friction and the
+  brakes act on the wheels' load, W − L — the ground spoilers' lift dump makes the brakes work. `S.gs` is also
   the ground speed in the air (dead reckoning) — the ND's GS. The branch has
   brakes (park brake, manual, autobrake levels with spool-in), and reverse thrust. Nose-wheel
   steering turns in proportion to speed. Weight on wheels latches on landing.
