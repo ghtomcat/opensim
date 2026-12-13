@@ -49,9 +49,7 @@ const CRASH_OVERMACH = 0.07;    // … or above envelope.mmo + this (Markus, 202
 export function tickPhysics(dt) {
   const ac = S.aircraft;
   if (!ac || S.paused || S.crashed) return;
-  if (!ac.envelope) return;  // non-flight vehicles (robot-arm, robot-dog, etc.)
-
-  const prevAlt = S.alt;
+  if (!ac.envelope || !ac.manualControl) return;  // non-flight vehicles (robot-arm, robot-dog, etc.) and stubs (dc8)
 
   /* Ground-elevation reference — the field the aircraft is AT, chosen by the NEARER airport.
      On an arrival the departure field (e.g. KBZN 4473 ft) must NOT be the ground, or the aircraft
@@ -69,14 +67,6 @@ export function tickPhysics(dt) {
   /* Throttle-at-idle: the power (thrust) levers (spdT is the A/THR selected speed, not the throttle) — a turbofan's
      IDLE detent within 0.05. Used for auto-brake / reverser / speedbrake. */
   const _idleThr = (S.lever ?? 0) < ((ac.engine?.type === 'turbofan') ? 0.05 : 0.005);
-
-  /* ── Speed limit from envelope profile ── */
-  const profile = ac.envelope.spdProfile;
-  let spdLimit = ac.envelope.maxSpd;
-  for (const [altKey, maxSpd] of Object.entries(profile).sort((a, b) => Number(b[0]) - Number(a[0]))) {
-    if (S.alt >= Number(altKey)) { spdLimit = maxSpd; break; }
-  }
-  const spdTarget = Math.min(S.spdT, spdLimit);
 
   let newAlt, newSpd, newHdg, newPitch, newRoll, vs;
   let newRollRateVal = S.rollRate ?? 0, newPitchRateVal = S.pitchRate ?? 0;   // deg/s — the attitude's angular rates (the full model sets them; stored below)
@@ -147,7 +137,7 @@ export function tickPhysics(dt) {
 
   let newGs = null;   // kt over the ground — the ground roll's own state (S.gs); null in the air until dead reckoning
 
-  if (ac.manualControl) {
+  {
     /* ── Shared setup ── */
     const perf = ac.performance ?? {};
 
@@ -414,7 +404,7 @@ export function tickPhysics(dt) {
       newSpd = Math.max(0, (newGs_ms + headw_ms) * Math.sqrt(sig)) / 0.5144;   // the IAS: the airspeed along the nose
       newAlt = groundFt;
       vs     = 0;
-      if (S.aircraft?.manualControl) {
+      {
         /* Nose-wheel steering: yaw rate ∝ steer angle × ground speed, so it only
            turns while rolling (can't pivot a stationary aircraft). Capped at 30°/s. */
         const yawRate = Math.max(-30, Math.min(30, (S.steer ?? 0) * newGs * 1.1));   // °/s — at the wheels' speed
@@ -437,8 +427,6 @@ export function tickPhysics(dt) {
             : Math.max(-30, Math.min(30, Math.max(-1, Math.min(1, (S.steer ?? 0) + rud)) * newGs * 1.1));
           newHdg = (((S.hdg + steerYaw * dt) % 360) + 360) % 360;
         }
-      } else {
-        newHdg = convergeHdg(S.hdg, S.hdgT, 30 * dt);  // AP heading-bug steering
       }
 
     } else {
@@ -504,34 +492,6 @@ export function tickPhysics(dt) {
     newWow = newAlt <= groundFt + 0.5;
     if (!S.wow && newWow) newTouchdownVS = vs;   // record VS on touchdown
 
-  } else {
-    /* ── Autopilot convergence ── (simplified kinematic AP for non-manualControl aircraft) */
-    const apGround = _grdElev;                 // nearer airport — see _grdElev up top
-    const apOnGnd  = S.alt <= apGround + 0.5;
-    const agl      = S.alt - apGround;
-
-    /* Cap descent rate by AGL: full 2400 fpm above 500 ft,
-       700 fpm on final (< 500 ft), 250 fpm flare (< 50 ft) */
-    const maxDescentFpm = agl < 50 ? 250 : agl < 500 ? 700 : 2400;
-    const descentFpm    = S.altT < S.alt ? maxDescentFpm : 2400;
-    const altRate   = Math.min(Math.abs(S.altT - S.alt), descentFpm * dt / 60);
-    const spdRate   = 8  * dt;
-    const hdgRate   = 3  * dt;
-    const pitchRate = 1.5 * dt;
-    const rollRate  = 3  * dt;
-
-    /* Don't climb while on the ground — altitude target is a preselect only.
-       Aircraft leaves the ground only when it's already airborne (alt > apGround). */
-    newAlt   = apOnGnd ? apGround : Math.max(apGround, converge(S.alt, S.altT, altRate));
-    /* On the ground, a near-idle command rolls to a stop (static friction) rather than
-       holding a 1-kt creep — the converge-model analog of taxi breakaway. */
-    const _spdTgt = (apOnGnd && spdTarget < 4) ? 0 : spdTarget;
-    newSpd   = converge(S.spd,   _spdTgt,   spdRate);
-    newHdg   = convergeHdg(S.hdg, S.hdgT,  hdgRate);
-    newPitch = converge(S.pitch, S.pitchT,  pitchRate);
-    newRoll  = converge(S.roll,  S.rollT,   rollRate);
-    vs       = (newAlt - prevAlt) / dt * 60;
-    newWow   = apOnGnd;
   }
 
   /* ── ILS needles — the geometric LOC/GS computed at the top (display value) ── */
@@ -563,7 +523,7 @@ export function tickPhysics(dt) {
      aircraft doesn't get blown across the apron). "On the ground" = a frame the ground roll
      ran (newGs set): the touchdown frame still flies — its WoW reads true, but dropping the
      wind there moved it a frame at the TAS (30 kt too fast in a 30 kt headwind). ── */
-  const _rolled = newGs != null || (newWow && !ac.manualControl);   // the simplified AP model has no ground roll: its WoW, as before
+  const _rolled = newGs != null;
   const hdgRad = (newHdg + newBeta) * DEG;           // the flight path: the nose + sideslip
   const cosLat = Math.cos(S.lat * DEG);
   const _rhoRatio = densityRatio(newAlt);                                              // ρ/ρ₀ at the new altitude (the day's)
@@ -579,11 +539,11 @@ export function tickPhysics(dt) {
 
   /* The rates carry to the next frame — the attitude's momentum (until 2026-11-15 they were declared inside the
      manualControl block and fell back to S.pitchRate here, 0 forever: pitch moved ~0.28°/s, roll ~2.8°/s) */
-  const newRollRate  = ac?.manualControl ? newRollRateVal  : 0;
-  const newPitchRate = ac?.manualControl ? newPitchRateVal : 0;
+  const newRollRate  = newRollRateVal;
+  const newPitchRate = newPitchRateVal;
 
   /* ── Bounds checker — crash detection ── */
-  if (ac.manualControl) {
+  {
     // Hard landing: just touched down (WoW just went true) with excessive VS
     const justTouched = !S.wow && newWow;
     if (justTouched && vs < CRASH_VS_FPM) {
@@ -757,15 +717,4 @@ function _getWind() {
     spd:        num(src.wspd),
     turbulence: num(src.turbulence),
   };
-}
-
-function converge(cur, tgt, rate) {
-  const d = tgt - cur;
-  return Math.abs(d) <= rate ? tgt : cur + Math.sign(d) * rate;
-}
-
-function convergeHdg(cur, tgt, rate) {
-  let diff = ((tgt - cur + 540) % 360) - 180;
-  if (Math.abs(diff) <= rate) return tgt;
-  return (cur + Math.sign(diff) * rate + 360) % 360;
 }

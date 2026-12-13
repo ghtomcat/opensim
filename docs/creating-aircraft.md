@@ -38,7 +38,7 @@ aircraft/
 | `callsign` | string | ✓ | ATC callsign used by crew voices. |
 | `icaoType` | string | ✓ | ICAO designator (e.g. `"A359"`, `"C172"`). |
 | `approachSpeed` | number | ✓ | Vref in knots — used by PM callout logic. |
-| `manualControl` | bool | — | `true` = player flies with arrow keys; `false`/absent = AP aircraft. |
+| `manualControl` | bool | — | `true` on every flyable aircraft: the force-based flight model (with or without the autopilot). Absent = no physics (a stub). |
 | `fixedGear` | bool | — | `true` = gear always down, no G key. |
 | `swissCross` | bool | — | Paints Swiss cross on v-stab and winglets. |
 | `map` | bool | — | `false` disables the Leaflet moving-map overlay (default `true`). |
@@ -603,16 +603,6 @@ Add an entry to the `MISSIONS` array in `index.html`:
 
 ---
 
-## AP vs manual — which to use?
+## `manualControl` — always `true`
 
-| | AP aircraft | Manual aircraft |
-|---|---|---|
-| Examples | A350, A220, E190 | C172, Bf 109, AN-225 |
-| `manualControl` | absent / `false` | `true` |
-| Arrow keys | change `hdgT`/`altT` | bank/pitch the aircraft |
-| Physics | converges to targets | full aero model |
-| Required fields | `envelope`, `thrustProfiles` (turbofan), `ambient` | `performance`, `handling`, `flaps`, `sound` |
-| Fuel | omit `tanks` (unlimited) | add `tanks` + `fuelBurn` |
-| Ailerons (outside view) | driven by `hdgT − hdg` | driven by `rollT` |
-
-For a new jet airliner: use AP. For a propeller aircraft or fighter: use manual.
+Every flyable aircraft sets `manualControl: true` and flies the force-based model (`performance`, `handling`, `flaps`), the airliners too: the autopilot flies through the same model as the stick. The "AP aircraft" that converged on its targets without forces was removed on 2026-12-13 (`docs/architecture.md` §7.3).

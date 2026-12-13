@@ -284,7 +284,7 @@ that simulates and draws it. Read these first when opening an unfamiliar aircraf
 | Field | Chooses | Values in use | Read by |
 |---|---|---|---|
 | `vehicleType` | Physics model | `vehicleType: "rocket"` → `tickRocket()`; `vehicleType: "robot-arm"` → no physics (kinematics in the display); anything else → `tickPhysics()` | `core/loop.js` |
-| `manualControl` | Inside `tickPhysics()`: the force-based flight model (`true`), or a simple kinematic model that converges on the autopilot targets (absent) | `true` on every flyable aircraft; absent only on `dc8` (stub) | `core/physics.js` |
+| `manualControl` | `tickPhysics()` flies only aircraft that set it (the force-based model); without it, nothing — the kinematic model that converged on the autopilot targets was removed on 2026-12-13, unreachable (its one aircraft, the `dc8` stub, has no `envelope`) | `true` on every flyable aircraft; absent only on `dc8` (stub) | `core/physics.js` |
 | `panel` | Cockpit instrument panel — required on every aircraft (rockets and robots go by `vehicleType`) | glass: `airbus` (also used by the Boeings), `e190`, `g1000`, `dr400`; analog: `analog` (with `panelStyle` and `analogPanel`); hand-drawn: `velis-epsi` | `index.html`, `display/panel_renderer.js`, `display/analog_panel.js`, many `core/` modules (see issues) |
 | `panelStyle` | The look of the analog panel: palette, labels, unit system | `luftwaffe`, `soviet`, `usn`, `wood` | `display/analog_panel.js` |
 | `analogPanel` | The analog panel's instruments: `groups` (the real panel's parts), each `rows` (ordered, the photo's row breaks) or `perEngine`; items `{id, size}`; `absent`, `decorative` | every `panel: "analog"` aircraft | `display/analog_panel.js`, `display/panel_flow.js` |
@@ -753,11 +753,9 @@ ticker and are described separately.
 ```
 guards        no aircraft / paused / crashed / no envelope → return
 ground ref    field elevation of the NEARER airport (departure or arrival threshold)
-speed limit   envelope.spdProfile → cap on the speed target
 ILS           LOC/GS deviation from the arrival runway threshold; LOC/GS capture
 vacate        on the ground: has the aircraft left the landing runway? (taxi-in trigger)
-model         manualControl → force-based flight model (7.2)
-              otherwise     → kinematic convergence on the targets (7.3)
+model         the force-based flight model (7.2) — no manualControl: no physics
 FMA           Airbus/Boeing phase model (core/fma.js), glass panels only
 wind          from the mission weather source (manual / live METAR / fallback)
 navigation    ground velocity = TAS along heading + wind (no wind drift on the ground) → lat/lon
@@ -832,11 +830,13 @@ the centre of mass; attitude isn't produced by moments.
     handled here too.
   - The autopilot flies through the same attitude controller as the stick.
 
-### 7.3 The kinematic model (no `manualControl`)
+### 7.3 The kinematic model — removed
 
-Altitude, speed, heading, pitch and roll each move toward their target at a fixed
-rate, with the descent rate capped near the ground. No forces. Only the `dc8` stub
-uses it today.
+Until 2026-12-13 an aircraft without `manualControl` converged its altitude, speed,
+heading, pitch and roll on the autopilot targets at fixed rates, no forces. Nothing
+reached it (the `dc8` stub, the only aircraft without `manualControl`, has no
+`envelope`), so it went; every aircraft flies the force-based model, with or without
+the autopilot.
 
 ### 7.4 Ground and terrain
 
