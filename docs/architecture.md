@@ -808,6 +808,12 @@ the centre of mass; attitude isn't produced by moments.
   the same balance (`core/trim.js`). Turn rate from bank (coordinated). The Avro's
   rotary engine adds gyroscopic coupling.
 - **On the ground:** a separate branch with thrust, drag, rolling/static friction,
+  brakes and reverse thrust changing the **speed over the ground** (`S.gs`, carried from frame to
+  frame, derived again from the IAS when something else set the speed); the IAS follows from it
+  plus the wind along the nose, through the day's air — standing in a 15 kt headwind it reads 15,
+  a headwind shortens the run and the rollout; a crosswind doesn't drift the wheels (until
+  2026-12-13 the IAS itself was integrated and the wind did nothing on the ground). `S.gs` is also
+  the ground speed in the air (dead reckoning) — the ND's GS. The branch has
   brakes (park brake, manual, autobrake levels with spool-in), and reverse thrust. Nose-wheel
   steering turns in proportion to speed. Weight on wheels latches on landing.
   The nose stays down below VR (`core/takeoff-perf.js`): computed from the lift for the transport
