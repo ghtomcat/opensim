@@ -818,6 +818,8 @@ the centre of mass; attitude isn't produced by moments.
   steering turns in proportion to speed. Weight on wheels latches on landing.
   The nose stays down below VR (`core/takeoff-perf.js`): computed from the lift for the transport
   category, so the aircraft lifts off where the lift at ~10° pitch carries the weight (VLOF = VR + 10).
+  The nose gear: on the wheels the attitude never goes below the ground attitude (0°) — above VR
+  the pilot can only rotate up about the main gear; after a nose-low touchdown it is brought up.
 - **Autopilot:** it lives in this branch and only produces targets.
   - **Lateral:** a bank command toward the localizer, LNAV (`core/lnav.js`) or the
     heading bug.

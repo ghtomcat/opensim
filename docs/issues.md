@@ -115,6 +115,13 @@ Traced frame by frame (60 Hz), the 777 in a 30 kt headwind, flaps 5 / 30:
 
 **The touchdown — fixed (2026-12-13).** The dead reckoning drops the wind only in a frame the ground roll ran (`newGs` set — it owns the ground speed then), not by the WoW switch; the simplified AP model (no ground roll) keeps its WoW rule. Traced again: the touchdown frame moves at 125.2 kt like its neighbours, the largest step between two frames across the touchdown 0.03 kt (was 30). `tests/physics.spec.js` holds it. A crosswind's drift still ends at the first ground-roll frame — the wheels take the side load at once (no tyre side-slip modelled), by design. **Left:** the liftoff's 1 ft step.
 
+### On the wheels the nose went below the ground attitude — no nose gear in the pitch (fixed)
+*Found 2026-12-13 (Markus: the 777 at WSSS, flaps 30, TOGA — around V1 the stick forward put the attitude at −20° with the aircraft still rolling, then it flew off nose-down) · `core/physics.js` (the rotation gate)*
+
+**Cause (verified).** The rotation gate held the pitch at 0° below VR; above VR it passed the stick's pitch through — down as well as up. Nothing stood for the nose gear: on the wheels the attitude reached −19°; eased to −10° the 777 rolled on and lifted off at 251 kt with the nose 10° down — at α = −10° the flaps-30 camber lift (`dCL_0` 1.05) still gave a lift coefficient of ~0.47 (*The 777's landing flaps lift too much*). Before the stage-2 work, not from it.
+
+**Fixed (2026-12-13).** On the wheels the pitch target is never below the ground attitude (0° — the sim's for every aircraft, taildraggers included) and the pitch can't move below it; after a nose-low touchdown it can't go lower and the target brings it up (no step). Above VR the pilot can only rotate up — pushing forward keeps the nose on the runway. Measured (777, flaps 5, TOGA, stick fully forward from 150 kt): the attitude stays at 0°, still on the wheels at 200 kt; pulled back, it lifts off at 203 kt. With flaps 30 it still floats off at 0° at ~153 kt — the flap lift alone carries the weight at that attitude (0.2 + 1.05 = 1.25); airborne, the pushed stick lowers the nose — the flap-lift entry. `tests/physics.spec.js` holds it. **Left:** the other end of the range on the wheels, the tail strike (the 777's angle from its ACAP's ground clearances, with a consequence) — noted under *No takeoff configuration warning*.
+
 ### The jets bank at 30°/s and pitch at 5°/s — no `handling` block, the defaults
 *Found 2026-11-15 (with the angular-rate fix) · `aircraft/*.json` `handling {rollRate, pitchRate}`, `tickPhysics()` (defaults 30 and 5 °/s)*
 
@@ -188,6 +195,8 @@ return r;
 
 **Symptom.** At flap 30 the 777-300ER's data gives CL_max 3.15 (2.0 + `dCL_max` 1.15). **Source:** the AAIB's G-YMMM report (`sources/aaib-1-2010-g-ymmm-777-236er.pdf`, §1.6, a 777-200ER, 427.8 m²) gives the calculated stall speeds at 186,372 kg: 104 kt at flap 30, 106 kt at flap 25 — worked back, CL_max ≈ 2.44 at flap 30, ≈ 2.35 at flap 25. **Cause (suspected):** the landing stages' `dCL_max` were estimated, not taken from a source; the takeoff stage (flap 5) isn't checked by this. **Affects:** the stall, VLS and the amber strip on the PFD, the approach speed's margin, every jet that copied the same steps (A350, A340, E190, A220, 737s: 1.1 at the last stage). **Fix:** the 777's flap 30 `dCL_max` from G-YMMM (≈ 0.45 above the clean 2.0 — or the clean CL_max lower; the data has no flap 25), the others checked against a source each; the approaches re-trimmed. **Done when:** the 777's computed stall speed at 186 t, flap 30, is 104 ± 3 kt.
 
+
+**Also seen (2026-12-13, the nose-gear fix):** with flaps 30 the 777 floats off the runway at a 0° attitude at ~153 kt — the camber lift alone (CL 0.2 + 1.05 = 1.25) carries 220 t; and at −10° (α −10°) it still flew at 251 kt.
 ### High-alpha stall and turbulence are per frame
 *Found 2026-10-11 · `tickPhysics()` in `core/physics.js`: `vs -= sf * 800` and `vs += (Math.random() - 0.5) * turb * 300`*
 
@@ -873,6 +882,11 @@ Airliners are built from the aircraft JSON (`_acGeoFromJson()`, data-driven from
 *Found 2026-11-06 · `#mission-clock` and `#mission-title` in `index.html`; the FMA strip of the PFD*
 
 On the glass airliners the clock sits at top 90 px, left 20 px, over the FMA's first column: `A/THR` can't be read behind it, and it touches `AP1` (A350 at 1600 × 900). That's flight information. **Done when:** the whole FMA can be read with the clock showing, on every glass cockpit and in the combined view.
+
+### The glass PFDs show an airspeed below their indication floor — 12 kt standing still in a headwind
+*Found 2026-12-13 (Markus, after landing the A350 at LSZH: IAS 12, GS 0) · `display/pfd_instruments.js` (the speed tape and readout), the other glass panels' speed displays*
+
+Since the ground roll integrates the ground speed (2026-12-13), the IAS standing still is the wind along the nose — lszh-approach's recorded weather, 270° at 12 kt on runway 28, reads 12 kt with the aircraft stopped. Right for the air flowing past the pitot, and right on a light aircraft's analog ASI (a small needle movement). But an airliner's air data computer outputs no speed below about 30 kt: the Airbus and Boeing glass speed tapes stop at their bottom (~30–40 kt) and show no number below it (general knowledge — the exact floor per type to source from an FCOM). **Fix:** a per-panel airspeed indication floor (the glass jets' PFD and standby; the analog ASIs keep their dial's own start) — below it the tape sits at its bottom, no readout. **Done when:** the A350 standing in a 12 kt headwind shows no airspeed; the C172's ASI still moves.
 
 ### The glass screens run underneath the status bar
 *Found 2026-11-06 · `#pfd`, `#nd` (`body.panel-dual … height: 91vh`), `#panel` (80 px, translucent) in `index.html`*
