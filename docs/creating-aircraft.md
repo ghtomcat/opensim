@@ -273,6 +273,8 @@ Step 1 (2026-11-24) holds a turbofan's thrust (`core/engine-thrust.js`):
 }
 ```
 
+The thrust reverser is the catalogue's too — `"reverser": { "netReverseFraction", "maxN1", "deployS" }`: the net force deployed as a fraction of the forward thrust at the same N1, backward (the core's exhaust, which a fan reverser doesn't turn, included), the reverse N1, the doors' travel in s. `generic-turbofan.json` carries the sim's values (0.30, 78 %, 2.5 s, not sourced); the reverser is the nacelle's, often the airframe maker's, so the aircraft's `engine.reverser` can override it for the pair.
+
 Every value from a source, each named in `sources` (the schema checks): the takeoff thrust and flat rating from the engine's EASA type certificate, the bypass ratio from the ICAO Aircraft Engine Emissions Databank, the turbine entry temperature from Poll & Schumann's Table 1. The aircraft then drops `performance.thrustMax` and adds `engine.installation`. Without the paper's values for the aircraft (not in its tables) the engine stays generic — or its parameters are estimated from the bypass ratio and marked so (a later step). The plan: issues.md, *Engine values are generic — an engine catalogue per model*.
 
 ---
