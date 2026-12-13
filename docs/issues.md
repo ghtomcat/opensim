@@ -527,7 +527,7 @@ The missions also have a `phase` (ground / departure / circuit / cruise / approa
 | Left over | Does it matter |
 |---|---|
 | `role`, `pilotCallsign` … (the crew); on a rocket `rocketMECO`, `rocketMECO2`, `rocketS2Ignition`, `rocketS3Ignition`, read by the crew script's triggers, and `rocketOrbit`, `orbitVec` | Fixed 2026-11-06, one by one |
-| `locCaptured`, `gsCaptured`, `athrMode`, `athrDetent`, `athrN1`, `n1Cmd`, `thrustReverser` | On a runway start they clear themselves: 40 s later the same as a fresh load. An airborne start isn't checked |
+| `locCaptured`, `gsCaptured`, `athrMode`, `athrDetent`, `athrN1`, `n1Cmd`, `thrustReverser` | On a runway start they clear themselves: 40 s later the same as a fresh load. **An airborne start — checked 2026-12-13, it matters:** after `lszh-approach` (the A350 on the glideslope) the A220's FL350 start in `evra-approach` keeps `gsCaptured`, its AP flies a glideslope it doesn't have and dives 182 ft in the first 10 s (fresh: −3 ft) |
 | `rocket*`, `dragon*`, `starship*`, `booster`, `sivbSep` … on an aircraft after a rocket; `armJoints` after the arm | No reader found on the aircraft path yet, not each checked |
 | `prevAlt`, `flapPos`, `fieldElev`, `groundRollT`, `lights`, `warnings` | Not checked |
 
