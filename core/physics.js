@@ -21,6 +21,7 @@ import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRa
 import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
 import { yawModel, yawStep, windmillDrag, groundYawStep, pedalYawRate, tacRudder } from './yaw.js';
+import { onMissionReset } from './lifecycle.js';
 
 const _DEG = Math.PI / 180;
 const _gcNm = (aLat, aLon, bLat, bLon) => {
@@ -36,10 +37,7 @@ let _vsRefAlt    = null;   // moving reference altitude for selected V/S mode (p
 
 const DEG = Math.PI / 180;
 
-/* ── ILS approach tracking ── */
-let _approachInit  = false;
-let _dmeNm         = 0;        // estimated distance to threshold (nm)
-let _flapActual    = null;     // smoothed flap position (the AERO ramps to the selected stage over ~6 s/stage)
+let _flapActual    = null;     // smoothed flap position (the AERO ramps to the selected stage over ~9 s/stage)
 
 const APPROACH_FLOOR = 4800;   // ft — activate ILS tracking below this
 
@@ -111,7 +109,6 @@ export function tickPhysics(dt) {
         ilsLocNow = Math.max(-2.5, Math.min(2.5, angOff));      // localizer dots (~1 dot/°)
         _gsAlt    = (S.mission.arrival.elevation ?? 0) + 50 + _along * 318;   // 3° glideslope, 50 ft threshold crossing → aims ~300 m past the threshold (TDZ), keeps descending past it
         ilsGsNow  = Math.max(-2.5, Math.min(2.5, (S.alt - _gsAlt) / 80));   // + = above the slope
-        _dmeNm    = dNm;
         if (!locCap && Math.abs(ilsLocNow) < 1.5 && Math.abs(hdgOff) < 35 && dNm < 18) locCap = true;
         if (locCap && !gsCap && ilsGsNow < 0.4 && ilsGsNow > -1.8) gsCap = true;
         if (locCap) {                                           // crab toward the centerline → null deviation flies the course
@@ -733,11 +730,15 @@ export function tickPhysics(dt) {
   if (justTouched && ac.engine?.type === 'turbofan') setThrottle(0);   // levers to idle on touchdown (no spool-up to hold speed)
 }
 
-export function resetApproach() {
-  _approachInit = false;
-  _dmeNm = 0;
-  _flapActual = null;   // re-seed to the mission's initial flap setting on next tick
+/* The state kept between frames starts fresh with each mission — until 2026-12-13 nothing called this, and the
+   smoothed flaps, the AP's eased V/S command and its V/S reference followed into the next mission (an A350 approach
+   at flaps 3, then the A220's FL350 start: flaps 3 in the aero, +110 ft and −10 kt in its first 10 s) */
+export function resetPhysics() {
+  _flapActual = null;   // re-seeded from the mission's flap setting on the next tick
+  _apVsCmd    = null;
+  _vsRefAlt   = null;
 }
+onMissionReset(resetPhysics);
 
 /* ── Helpers ── */
 function _getWind() {
