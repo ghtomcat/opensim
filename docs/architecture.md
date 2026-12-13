@@ -239,7 +239,7 @@ entry `commProfile` → `characters[speaker].commProfile` → mission `commProfi
 ### 2.5 Failures
 
 `failures` entries carry a `trigger` (`{type: "time", t}`, `{type: "alt", alt}`, or `{type: "v1"}` —
-once on the takeoff roll at V1, from `core/takeoff-perf.js`, for now = VR)
+once on the takeoff roll at V1 — the plan's, `S.takeoffData.v1` (the balanced field, `core/takeoff-plan.js`), else stage 1's = VR)
 and a `type`, handled by `core/failures.js`: `engine_power` (ramp to `value` over
 `rampTime`; on ENG `engine` only — `engine: 1` is ENG 1 — or on all engines), `engine_bang`, `engine_gunfire`, `carb_ice` (needs `hasCarbHeat` on the
 aircraft), `coolant_leak` (needs a liquid cooling system). Entries **without** a
@@ -1190,7 +1190,7 @@ been checked against the code during this rewrite.
 | Flap/gear checklist calls | `aircraft.checklist` | PF/PM exchange |
 | **The mission script** | `mission.atcClearances` (§2.4) | ATC, crew, narration, ambient audio |
 | Approach briefing | `mission.approachBrief` | PF/PM briefing sequence |
-| Takeoff callouts | `aircraft.takeoffCallouts` — a fixed `spd`, or `at` a takeoff speed (`v1`, `vr`, `v2` from `core/takeoff-perf.js`); V1 = VR → one call | "one hundred knots", "V one, rotate" |
+| Takeoff callouts | `aircraft.takeoffCallouts` — a fixed `spd`, or `at` a takeoff speed (`v1`, `vr`, `v2` — the plan's, `S.takeoffData`, else `core/takeoff-perf.js`'s); V1 within 1 kt of VR → one call | "one hundred knots", "V one", "rotate" |
 
 For rockets it also tracks the vehicle's state transitions (max-Q, staging, SECO,
 booster phases, Dragon events) for the `event:` triggers.
@@ -1555,7 +1555,7 @@ Beyond wiring, the module script holds application features (see `issues.md` →
 | Feature | Functions |
 |---|---|
 | Mission picker, briefing page (story, setup strip, Fly) | `showSelect`, `showBriefing`, `_bpStrip`, `_bpOpenPop`, `_bpFly` (the screen; layout, choices and the setup they build are in `app/briefing.js`) |
-| Briefing charts on the airliners (route, airport, SID/STAR, nav log, weather); the takeoff plan in the Departure block (`takeoffPlan()` in `core/takeoff-plan.js`: lineup from `departureLineup()` in `core/taxi.js`, speeds from `core/takeoff-perf.js`; the kneeboard's TAKEOFF DATA reads the same) | `_fillChartBriefing`, `_briefingTab`, `_renderRouteChart`, `_renderProcChart`, … |
+| Briefing charts on the airliners (route, airport, SID/STAR, nav log, weather); the takeoff plan in the Departure block (`takeoffPlan()` in `core/takeoff-plan.js`: the lineup and the runway's heading from `departureLineup()` in `core/taxi.js`; V1 from the balanced field, V2 and the field length from `core/takeoff-v1.js` for the mission's own weather, the wind factored 50 % / 150 % (14 CFR 25.105(d)) — the aircraft's engine resolved first; stored at the load as `S.takeoffData`, which the kneeboard's TAKEOFF DATA, the callouts, the PFD's marks and the "at V1" failure read) | `_fillChartBriefing`, `_briefingTab`, `_renderRouteChart`, `_renderProcChart`, … |
 | Live flight: radar picker, ADS-B tracking that drives the sim | `flyWithFlight`, `renderRadarMap`, `_startTracking`, `_pollTracking` |
 | Panel text updates, mission clock, METAR display | `updatePanel` (~130 lines), `renderMissionClock`, `updateMetar` |
 | Approach tracking and **scoring**, debrief, crash overlay | `_trackApproach`, `_computeApproachScore`, `_computeEmergScore`, `showDebrief`, `checkCrash` |
