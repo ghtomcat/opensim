@@ -18,6 +18,7 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { S, setState } from './state.js';
+import { engineSpec } from './engine-thrust.js';
 import { managedSpeedTarget } from './managed-speed.js';
 import { selectedSpeedKt } from './fcu.js';
 import { maxOperatingSpeed } from './limits.js';
@@ -113,7 +114,8 @@ export function tickThrust(dt) {
      engines spool up to reverse thrust (the landing roar), ramped with the reverser; below 60 kt it stows and N1 falls
      back to the lever. */
   const engines = S.engines?.length ? S.engines : [{ lever: S.lever ?? 0 }];
-  const _revN1  = IDLE_N1 + (78 - IDLE_N1) * Math.min(1, (S.groundRollT ?? 0) / 2.5);
+  const _rev    = engineSpec(ac).reverser ?? { maxN1: 78, deployS: 2.5 };   // the engine catalogue's (core/engine-catalog.js)
+  const _revN1  = IDLE_N1 + (_rev.maxN1 - IDLE_N1) * Math.min(1, Math.max(0, ((S.time ?? 0) - (S.reverserOnT ?? S.time ?? 0)) / (_rev.deployS || 1e-6)));
   const n1Cmds  = engines.map(e => athrActive ? n1Cmd
                                  : S.thrustReverser ? _revN1
                                  : IDLE_N1 + (100 - IDLE_N1) * Math.max(0, Math.min(1, e.lever ?? 0)));

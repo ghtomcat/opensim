@@ -31,6 +31,8 @@ const engine = object(
                   system: oneOf('total-loss'), source: str }),
     /* the aircraft × engine pair's design-optimum values for the thrust above Mach 0.2 (core/engine-thrust.js — Poll & Schumann 2024) */
     installation: object({ mDO: num, ctDO: num, sRefM2: num }, { required: ['mDO', 'ctDO', 'sRefM2'], doc: { source: str } }),
+    /* the reverser is the nacelle's, often the airframe maker's: overrides the engine file's (core/schema/engine.js) */
+    reverser: object({ netReverseFraction: num, maxN1: num, deployS: num }, { doc: { source: str } }),
     chevrons: bool, nacellePaint: arrayOf(num) },   // last two: 3D model
   { doc: { model: str, description: str }, required: ['count'] },
 );

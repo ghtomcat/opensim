@@ -644,3 +644,30 @@ test('full brakes from 140 kt: the ground spoilers shorten the stop by a third �
   expect(out).toBeGreaterThan(550);                  // ~0.4 g mean — not more than the tyres give
   expect(stowed / out).toBeGreaterThan(1.3);
 });
+
+/* The thrust reverser (core/physics.js, 2026-12-13): deployed, each running engine's N1 thrust turns to net reverse
+   (× −netReverseFraction, the engine catalogue's). Before, the forward thrust stayed and a fixed reverse force was taken
+   off — on a rejected takeoff from takeoff N1 the 777 was pushed forward: 2,002 m with the reverser, 1,704 without. */
+test('a rejected takeoff at 140 kt: the reverser shortens the stop, not lengthens it', async ({ page }) => {
+  const stop = async (rev) => {
+    await loadSim(page, 'singapore-london');
+    return page.evaluate((rev) => {
+      const s0 = window.simGetState(); s0.aircraft.engine.thrustReverser = rev;
+      const wx = { wdir: 0, wspd: 0, temp: 15, altim: 1013.25, turbulence: 0 };
+      window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', manual: wx } }, metar: wx });
+      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, athr: false, parkBrake: true, flaps: 1, pitchT: 10 });
+      window.simStep(60 * 60);
+      const a = window.simGetState(), R = Math.PI / 180; let acted = false;
+      window.simSetState({ parkBrake: false });
+      for (let i = 0; i < 150 * 60; i++) {
+        const s = window.simGetState();
+        if (!acted && s.spd >= 140) { acted = true; window.simSetState({ lever: 0, braking: true, speedBrake: 2, pitchT: 0 }); }
+        if (acted && s.gs < 1) return 2 * 6371000 * Math.asin(Math.sqrt(Math.sin((s.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(s.lat * R) * Math.sin((s.lon - a.lon) * R / 2) ** 2));
+        window.simStep(1);
+      }
+      return null;
+    }, rev);
+  };
+  const withRev = await stop(true), without = await stop(false);
+  expect(withRev).toBeLessThan(without);
+});

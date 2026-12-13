@@ -2,6 +2,14 @@
   "model": "generic-turbofan",
   "type": "turbofan",
   "name": "Generic turbofan",
-  "description": "The sim's turbofan before the engine catalogue: the aircraft's performance.thrustMax shared by its engines, following the air density (core/airdata.js). No flat rating, no lapse with speed. Every turbofan without its own file flies on this.",
-  "thrust": { "model": "density" }
+  "description": "The sim's turbofan before the engine catalogue: the aircraft's performance.thrustMax shared by its engines, following the air density (core/airdata.js). No flat rating, no lapse with speed. Every turbofan without its own file flies on this. The reverser: generic too — the sim's values before the catalogue.",
+  "thrust": {
+    "model": "density"
+  },
+  "reverser": {
+    "netReverseFraction": 0.3,
+    "maxN1": 78,
+    "deployS": 2.5
+  },
+  "reverserNote": "netReverseFraction: the net force with the reverser deployed, as a fraction of the forward thrust at the same N1, backward — it includes the core's exhaust, which keeps pushing forward (a fan reverser turns only the fan's flow). maxN1: the reverse thrust's N1 (%); deployS: the doors' travel, forward to full reverse (s). Generic, not sourced."
 }

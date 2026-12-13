@@ -26,10 +26,14 @@ const thrust = object(
       ? SOURCED.filter(k => t[k] == null).map(k => `thrust.${k}: required by the sourced thrust model`) : [] },
 );
 
+/* The thrust reverser (a turbofan's): the net force deployed, as a fraction of the forward thrust at the same N1 (backward —
+   the core's exhaust, still pushing forward, included); its N1; the doors' travel (s). core/physics.js, core/thrust.js */
+const reverser = object({ netReverseFraction: num, maxN1: num, deployS: num }, { required: ['netReverseFraction', 'maxN1', 'deployS'] });
+
 export const engine = object(
-  { model: str, type: oneOf(...valuesOf(ENGINE_TYPE)), thrust },
+  { model: str, type: oneOf(...valuesOf(ENGINE_TYPE)), thrust, reverser },
   { required: ['model', 'type'],
-    doc: { name: str, description: str, sources: mapOf(str) },
+    doc: { name: str, description: str, sources: mapOf(str), reverserNote: str },
     check: e => e.thrust?.model === 'bartel-young+poll-schumann'
       ? SOURCED.filter(k => !e.sources?.[k]).map(k => `sources.${k}: a sourced value names its source`) : [] },
 );

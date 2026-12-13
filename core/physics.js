@@ -16,7 +16,7 @@ import { indicatedAlt } from './baro.js';
 import { machOf, densityRatio, oatC } from './airdata.js';
 import { trimAoADeg } from './trim.js';
 import { vmoAt } from './limits.js';
-import { maxThrustN, ratedThrustN } from './engine-thrust.js';
+import { maxThrustN, ratedThrustN, engineSpec } from './engine-thrust.js';
 import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRates } from './forces.js';
 import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
@@ -200,7 +200,7 @@ export function tickPhysics(dt) {
     const T_max    = perf.thrustMax ?? 1800;
     /* The thrust available at full lever, all engines: a turbofan's from core/engine-thrust.js (its engine file — the
        sourced model with the lapse with speed and the flat rating — or the generic thrustMax × ρ/ρ₀); the
-       others thrustMax × ρ/ρ₀. T_rated: the static sea-level rating, all engines (the TAC's scale, the reverser). */
+       others thrustMax × ρ/ρ₀. T_rated: the static sea-level rating, all engines (the TAC's scale). */
     const _nEng    = S.engines?.length || ac.engine?.count || 1;   // the engines, also before S.engines is built
     const T_avail  = isTurbofan ? maxThrustN(ac, { altFt: S.alt, mach: machOf(S.spd, S.alt) }) * _nEng : T_max * (rho / 1.225);
     const T_rated  = isTurbofan ? ratedThrustN(ac) * _nEng : T_max;
@@ -347,8 +347,16 @@ export function tickPhysics(dt) {
     const CL       = _aero.CL, CL_max_e = _aero.CL_max_e;
     const L     = _aero.L;
     const D     = _aero.D + windmillDrag(yawM, q, _engDead);            // + a dead engine's windmilling drag (measured airframes)
-    const T     = isTurbofan ? engShare * T_avail                               // the engines' mean N1 share (above) × the thrust available
-                             : throttle * T_avail * engShare;                   // the lever × the engines' mean power
+    /* The thrust reverser (auto-out on the ground above 60 kt): each running engine's N1 thrust turns from forward to
+       net reverse as the doors travel — × −netReverseFraction, which includes the core's exhaust (still pushing
+       forward: a fan reverser turns only the fan's flow). The engine catalogue's (core/engine-catalog.js — generic
+       until sourced). A failed engine gives nothing either way. Until 2026-12-13 the forward thrust stayed while a
+       reverse force of 30 % of all engines' rated thrust was taken off — on a rejected takeoff the net pushed forward. */
+    const _rev    = engineSpec(ac).reverser ?? { netReverseFraction: 0.30, maxN1: 78, deployS: 2.5 };
+    const _revR   = S.thrustReverser ? Math.min(1, Math.max(0, ((S.time ?? 0) - (S.reverserOnT ?? S.time ?? 0)) / (_rev.deployS || 1e-6))) : 0;
+    const _revK   = 1 - _revR * (1 + _rev.netReverseFraction);                // forward 1 → reverse −netReverseFraction
+    const T     = (isTurbofan ? engShare * T_avail                              // the engines' mean N1 share (above) × the thrust available
+                              : throttle * T_avail * engShare) * _revK;         // the lever × the engines' mean power
     const W     = mass * 9.81;
 
     const wowLatch = S.wow && (S.vs ?? 0) < -50;  // latch only when landing (descending), not takeoff
@@ -398,11 +406,7 @@ export function tickPhysics(dt) {
       /* The tyres' friction and the brakes act on the load the wheels carry — the weight less the wing's lift: at
          speed with the flaps out the wing still carries most of it, and dumping that lift onto the wheels is the ground
          spoilers' job (until 2026-12-13 it was μ · W — full brakes from 140 kt stopped as short without spoilers) */
-      /* Thrust reverser — real reverse-thrust force while deployed (auto-out >60 kt), spooled
-         over ~2.5 s. Lets the reverser do the high-speed work, brakes less, like real ops. */
-      const _revFrac    = perf.reverserFrac ?? 0.30;
-      const revThrust   = S.thrustReverser ? _revFrac * T_rated * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
-      const F_net     = T - D - wheelFriction({ W, L, mu: muGround + braking * muBrake * _brakeLevel * _brakeRamp }) - revThrust;
+      const F_net     = T - D - wheelFriction({ W, L, mu: muGround + braking * muBrake * _brakeLevel * _brakeRamp });   // T: the reverser in it (above)
       let   newGs_ms  = Math.max(0, spd_ms_gnd + F_net / mass * dt);
       /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust
          can't creep it forward (works for any type, incl. turbojets without static breakaway). */
@@ -656,7 +660,7 @@ export function tickPhysics(dt) {
   /* Thrust reverser: auto-deploy on rollout above 60 kt, auto-stow below */
   const _trCapable = !!(ac.engine?.thrustReverser);
   const _trOn = _trCapable && newWow && newSpd > 60 && (_idleThr || S.braking);
-  const _trPatch = _trCapable ? { thrustReverser: _trOn } : {};
+  const _trPatch = _trCapable ? { thrustReverser: _trOn, ...(_trOn && !S.thrustReverser ? { reverserOnT: S.time } : {}) } : {};   // reverserOnT: the doors start to travel
 
   /* Ground spoilers: auto-deploy on touchdown when armed (lever at 1). The thrust is already
      idle by then (the flare RETARD), so don't gate on the manual lever — A/THR holds the CL

@@ -12,6 +12,7 @@ export const S = {
   baroSet: 1013,                  // altimeter subscale set by the pilot (hPa)
   baroStd: false,                 // STD (1013) selected vs QNH
   spd:   312,     spdT:  312,     // knots
+  reverserOnT: null,             // s (S.time) the thrust reverser's doors started to travel (core/physics.js)
   gs:    null,    gsFor: null,    // kt over the ground (core/physics.js) — the ND's GS; on the wheels the ground roll's state, gsFor the IAS it went with
   hdg:   360,     hdgT:  360,     // degrees
   vs:    0,                       // ft/min

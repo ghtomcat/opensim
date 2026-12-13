@@ -153,6 +153,7 @@ export async function loadMission(missionPath, aircraftPath, setup = null) {
     role: 'PF', pilotId: null, pilotName: null, pilotCallsign: null,   // the crew is this mission's: setup.crew sets it below
     metar: null,
     gs: null, gsFor: null,      // the ground speed starts from the mission's speed (core/physics.js)
+    reverserOnT: null,
     crashed: false,
     crashReason: null,
     comPanelVisible: false,
