@@ -312,9 +312,12 @@ export function tickPhysics(dt) {
       if (_flaring) apPitch = Math.max(trimAoA - 1.0, Math.min(apPitch, trimAoA + 4));   // flare: a touch below level..+4° — gentle settle (ground effect cushions), no balloon
     }
 
-    /* On ground: snap back to level; in flight: fight inertia (AP overrides the stick) */
+    /* On ground: snap back to level; in flight: fight inertia (AP overrides the stick). On the wheels the nose gear holds
+       the ground attitude (0° — the sim's for every aircraft): below VR the nose stays down, above it the pilot can only
+       rotate up about the main gear — pushing forward keeps the nose on the runway (until 2026-12-13 it went to −19°
+       with the wheels still rolling, and the 777 flew off at −10° on its flap lift) */
     const rollTarget  = onGround ? 0 : (apBank ?? S.rollT);
-    const pitchTarget = (onGround && S.spd < Vr) ? 0 : (apPitch ?? S.pitchT);
+    const pitchTarget = onGround ? (S.spd < Vr ? 0 : Math.max(0, apPitch ?? S.pitchT)) : (apPitch ?? S.pitchT);
     const maxBank     = ac.handling?.maxBank  ?? 60;
     const maxPitch    = ac.handling?.maxPitch ?? 30;
 
@@ -334,6 +337,9 @@ export function tickPhysics(dt) {
 
     newRoll  = Math.max(-maxBank,  Math.min(maxBank,  S.roll  + newRollRateVal  * dt));
     newPitch = Math.max(-maxPitch, Math.min(maxPitch, S.pitch + newPitchRateVal * dt));
+    /* the nose gear: on the wheels no lower than the ground attitude — or than now, after a nose-low touchdown (the
+       target above brings it up, no step) */
+    if (onGround && newPitch < Math.min(0, S.pitch)) { newPitch = Math.min(0, S.pitch); newPitchRateVal = Math.max(0, newPitchRateVal); }
 
     /* Flap effects — smoothed (ramped) coefficients, so a flap selection doesn't step the forces */
     const CL_max_e = CL_max + _dCLmaxf;

@@ -595,3 +595,25 @@ test('a touchdown in a 30 kt headwind: no step in the ground speed or the positi
   expect(r.maxMoved).toBeLessThan(1);
   expect(Math.abs(r.gsVsIas - 30)).toBeLessThan(2);   // on the wheels: the IAS still 30 kt over the ground speed
 });
+
+/* The nose gear (core/physics.js, 2026-12-13): on the wheels the attitude stays at or above the ground attitude (0°).
+   Before, pushing forward past VR put the 777 at −19° with the wheels still rolling. */
+test('the nose gear: stick forward past VR keeps the 777 at 0° on the runway, flaps 5', async ({ page }) => {
+  await loadSim(page, 'singapore-london');
+  const r = await page.evaluate(() => {
+    window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, parkBrake: false, braking: false,
+                         athr: false, pitchT: 0, flaps: 1, prevFlaps: 1 });
+    let pushed = false, minPitch = 0;
+    for (let i = 0; i < 90 * 60; i++) {
+      const s = window.simGetState();
+      if (s.wow) minPitch = Math.min(minPitch, s.pitch);
+      if (!pushed && s.spd > 150) { window.simSetState({ pitchT: -20 }); pushed = true; }
+      if (pushed && s.spd > 190) return { minPitch, wow: s.wow };
+      window.simStep(1);
+    }
+    return null;
+  });
+  expect(r).not.toBeNull();
+  expect(r.wow).toBe(true);          // still rolling, the nose on the runway
+  expect(r.minPitch).toBe(0);        // never below the ground attitude
+});
