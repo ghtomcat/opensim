@@ -587,16 +587,19 @@ export function tickPhysics(dt) {
 
   /* ── Dead reckoning — ground velocity = TAS vector + wind. On the ground the wheels
      hold the aircraft, so no wind drift — it only tracks along its heading (a parked
-     aircraft doesn't get blown across the apron). ── */
+     aircraft doesn't get blown across the apron). "On the ground" = a frame the ground roll
+     ran (newGs set): the touchdown frame still flies — its WoW reads true, but dropping the
+     wind there moved it a frame at the TAS (30 kt too fast in a 30 kt headwind). ── */
+  const _rolled = newGs != null || (newWow && !ac.manualControl);   // the simplified AP model has no ground roll: its WoW, as before
   const hdgRad = (newHdg + newBeta) * DEG;           // the flight path: the nose + sideslip
   const cosLat = Math.cos(S.lat * DEG);
   const _rhoRatio = densityRatio(newAlt);                                              // ρ/ρ₀ at the new altitude (the day's)
-  const _tasMs    = newGs != null && newWow ? newGs * 0.5144                           // on the wheels: the ground roll's speed
+  const _tasMs    = _rolled ? newGs * 0.5144                                           // on the wheels: the ground roll's speed
                   : newSpd * 0.5144 / Math.sqrt(Math.max(0.05, _rhoRatio));            // in the air: TAS (IAS→TAS), the wind added below
   const acN_ms = _tasMs * Math.cos(hdgRad);
   const acE_ms = _tasMs * Math.sin(hdgRad);
-  const gndN_ms = acN_ms + (newWow ? 0 : windN_ms);
-  const gndE_ms = acE_ms + (newWow ? 0 : windE_ms);
+  const gndN_ms = acN_ms + (_rolled ? 0 : windN_ms);
+  const gndE_ms = acE_ms + (_rolled ? 0 : windE_ms);
   const newLat  = S.lat + gndN_ms / 1852 / 60 * dt;
   const gsOut   = Math.hypot(gndN_ms, gndE_ms) / 0.5144;   // kt over the ground — the ND's GS, the ground roll's state
   const newLon  = S.lon + gndE_ms / 1852 / 60 / cosLat * dt;

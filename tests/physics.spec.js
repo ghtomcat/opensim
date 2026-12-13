@@ -564,3 +564,34 @@ test('the wind on the takeoff roll: a 15 kt headwind reads 15 kt standing still 
   expect(Math.abs(head.ias - calm.ias)).toBeLessThan(3);           // the same liftoff IAS …
   expect(calm.gs - head.gs).toBeGreaterThan(10);                     // … at less speed over the ground
 });
+
+/* The touchdown frame still flies (its WoW already reads true): the wind is dropped only in a frame the ground roll
+   ran. Before (2026-12-13) that frame moved at the TAS — 30 kt too fast over the ground in a 30 kt headwind. */
+test('a touchdown in a 30 kt headwind: no step in the ground speed or the position between two frames', async ({ page }) => {
+  await loadSim(page, 'singapore-london');
+  const r = await page.evaluate(() => {
+    const s0 = window.simGetState(), wx = { wdir: s0.hdg, wspd: 30, temp: 15, altim: 1013.25, turbulence: 0 };
+    window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', manual: wx } }, metar: wx });
+    window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 0.35, athr: false, ap: false, wow: false,
+                         alt: s0.alt + 3, spd: 155, gs: null, gsFor: null, vs: -120, pitch: 9, pitchT: 9, flaps: 4, prevFlaps: 4,
+                         gear: 1, gearDown: true, parkBrake: false, braking: false, speedBrake: 0, autobrake: 'OFF' });
+    const R = Math.PI / 180;
+    const moved = (a, b) => 2 * 6371000 * Math.asin(Math.sqrt(Math.sin((b.lat - a.lat) * R / 2) ** 2
+                    + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lon - a.lon) * R / 2) ** 2)) * 60 / 0.5144;
+    let prev = window.simGetState(), prevMoved = null, td = null, maxGs = 0, maxMoved = 0;
+    for (let i = 0; i < 20 * 60; i++) {
+      window.simStep(1);
+      const s = window.simGetState(), m = moved(prev, s);
+      if (prevMoved != null) { maxGs = Math.max(maxGs, Math.abs(s.gs - prev.gs)); maxMoved = Math.max(maxMoved, Math.abs(m - prevMoved)); }
+      if (td == null && s.wow) td = i;
+      prev = s; prevMoved = m;
+      if (td != null && i > td + 60) break;
+    }
+    return { td, maxGs, maxMoved, gsVsIas: prev.spd - prev.gs, crashed: prev.crashed };
+  });
+  expect(r.td).not.toBeNull();
+  expect(r.crashed).toBe(false);
+  expect(r.maxGs).toBeLessThan(1);
+  expect(r.maxMoved).toBeLessThan(1);
+  expect(Math.abs(r.gsVsIas - 30)).toBeLessThan(2);   // on the wheels: the IAS still 30 kt over the ground speed
+});
