@@ -1846,6 +1846,7 @@
            SEG_COL as _SEG_COL } from './core/route.js';
   import { planFor as _planFor, cruiseFor } from './core/flightplan.js';
   import { takeoffPlan } from './core/takeoff-plan.js';
+  import { resolveEngine } from './core/engine-catalog.js';
   import { fuelSelectorPositions } from './core/fuel.js';
   import { sweep, operate } from './display/controls.js';
   import { initCrew, resetCrew } from './core/crew.js';
@@ -2991,6 +2992,7 @@
         fetch(`missions/${m.id}.json?v=${Date.now()}`).then(r => r.json()),
         fetch(`aircraft/${m.aircraft}.json?v=${Date.now()}`).then(r => r.json()),
       ]);
+      acd.engineSpec = await resolveEngine(acd);         // the engine catalogue (core/engine-catalog.js) — the takeoff plan's thrust
     } catch {}
     if (history.state?.briefingId !== m.id) return;   // Back (or another mission) while the files loaded
     const layout  = briefingLayout(m, acd);
@@ -3115,7 +3117,8 @@
         row('Weight', _to.massT != null ? `${_m(_to.massT)} t` : null),
         row('Flaps', _to.flaps),
         row('Thrust', _to.thrust),
-        row('V1 · VR · V2', `${_to.v1} · ${_to.vr} · ${_to.v2}`)] : [row('Runway', dep.runway)]),
+        row('V1 · VR · V2', `${_to.v1} · ${_to.vr} · ${_to.v2}`),
+        row('Field length', _to.fieldM == null ? null : `${_m(_to.fieldM)} m${_to.fits === false ? ' — longer than the runway ahead' : ''}`)] : [row('Runway', dep.runway)]),
         row('SID', _sid?.name)) : '') +
       (_crz.fl != null || _crz.mach != null ? block('Cruise',   // the flight's cruise (the mission's, else the aircraft's — core/flightplan.js)
         row('Level', _crz.fl != null ? `FL${String(_crz.fl).padStart(3, '0')}` : null),

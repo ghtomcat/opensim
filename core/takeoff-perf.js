@@ -11,8 +11,9 @@
            lifted off at 146/152/160)
      VR    VLOF − ROTATION_KT: the rotation takes ~10 kt of the run
      V2    the higher of 1.13 · VS (CS/FAR 25.107) and VLOF + 5
-     V1    = VR until stage 2 works out the balanced field from the
-           physics (issues.md "Takeoff performance: V1, VR, V2 per takeoff")
+     V1    = VR here; the plan's V1 from the balanced field is stage 2's
+           (core/takeoff-v1.js, stored as S.takeoffData — core/takeoff-plan.js);
+           the readers take that one where there is a plan
    Weight is the fixed performance.mass — the jets carry no fuel or load yet.
    Computed for the transport-category aircraft — those that declare their
    takeoff flaps (performance.takeoffFlaps). A light aircraft or a warbird
@@ -85,6 +86,7 @@ export function runwayAvailableM(mission = S.mission, route = S.taxiRoute) {
  */
 export function takeoffMarks(ac = S.aircraft, s = S) {
   if (!s.wow || s.mission?.initialState?.spd !== 0) return null;
+  if (s.takeoffData) return s.takeoffData;              // the plan stored at the load (core/takeoff-plan.js — the balanced field's V1)
   const t = takeoffSpeeds(ac);
   return t?.flaps == null ? null : t;
 }

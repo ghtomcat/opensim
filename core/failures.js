@@ -67,7 +67,7 @@ export function tickFailures(dt) {
   if (niflheimNow !== (S.niflheimVisible ?? false)) setState({ niflheimVisible: niflheimNow });
 
   if (!S.wow) _flown = true;
-  const _v1 = v1();
+  const _v1 = S.takeoffData?.v1 ?? v1();   // the plan's V1 (the balanced field — core/takeoff-plan.js), else stage 1's
 
   /* Check triggers */
   if (failures?.length) {

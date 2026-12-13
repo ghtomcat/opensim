@@ -66,6 +66,8 @@ test('the PFD marks: on the ground of a takeoff mission only, and only for compu
   assert.equal(takeoffMarks(a, { ...takeoff, wow: false }), null);                                 // airborne
   assert.equal(takeoffMarks(a, { mission: { initialState: { spd: 160 } }, wow: true }), null);    // an approach's rollout
   assert.equal(takeoffMarks(ac('c172'), { ...takeoff, wow: true }), null);
+  const plan = { v1: 140, vr: 144, v2: 160, flaps: '5' };
+  assert.equal(takeoffMarks(a, { ...takeoff, wow: true, takeoffData: plan }), plan);   // the plan stored at the load: V1 apart from VR
 });
 
 test('the runway ahead: an intersection route\'s remaining length, else the runway\'s', () => {
@@ -121,17 +123,31 @@ test('LSGG from a stand reaches the threshold: the full length; a runway start l
 });
 
 /* ── The takeoff plan (core/takeoff-plan.js) — the briefing's Departure block and the kneeboard's TAKEOFF DATA ── */
-import { takeoffPlan } from '../core/takeoff-plan.js';
+import { takeoffPlan, factoredHeadwindKt } from '../core/takeoff-plan.js';
+import { loadAircraft } from './load-aircraft.mjs';
 
-test('the plan: FIMP — runway 14 at A, 200 t, flaps 2, TOGA, V1 = VR, V2 above', () => {
+test('the plan without the engine spec (a raw aircraft file): stage 1 — V1 = VR, no field length', () => {
   const p = takeoffPlan(mission('fimp-takeoff'), ac('a340'));
+  assert.equal(p.v1, p.vr);
+  assert.equal(p.fieldM, null);
+});
+
+test('the plan: FIMP — runway 14 at A, 200 t, flaps 2, TOGA, V1 from the balanced field below VR, the field length fits the 2,675 m', () => {
+  const p = takeoffPlan(mission('fimp-takeoff'), loadAircraft('a340'));
+  assert.ok(p.v1 < p.vr && p.v2 > p.vr, `${p.v1} · ${p.vr} · ${p.v2}`);
+  assert.ok(p.fieldM > 1500 && p.fieldM < 2675 && p.fits === true, `field ${p.fieldM} m`);
   assert.equal(p.rwy, '14');
   assert.equal(p.at, 'A');
   assert.equal(p.massT, 200);
   assert.equal(p.flaps, '2');
   assert.equal(p.thrust, 'TOGA');
-  assert.equal(p.v1, p.vr);
-  assert.ok(p.v2 > p.vr);
+});
+
+test('the wind along the runway, factored (25.105(d)(1)): half a headwind, one and a half times a tailwind', () => {
+  assert.equal(factoredHeadwindKt({ wdir: 140, wspd: 20 }, 140), 10);
+  assert.ok(Math.abs(factoredHeadwindKt({ wdir: 320, wspd: 10 }, 140) + 15) < 1e-9);
+  assert.ok(Math.abs(factoredHeadwindKt({ wdir: 230, wspd: 20 }, 140)) < 1e-9);       // a pure crosswind
+  assert.equal(factoredHeadwindKt(null, 140), 0);
 });
 
 test('the plan without runway data: the speeds, the mission\'s runway, no lineup (Olenya, the Tu-95)', () => {

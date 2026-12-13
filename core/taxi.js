@@ -67,7 +67,7 @@ function _departureGoal(icao, lat, lon, mission = S.mission) {
  * lines up and the runway ahead of it. From a stand: the departure route's end — the threshold, or an
  * intersection where the taxiways don't reach it (`at`: the taxiway, FIMP 14 at A). A mission that starts on
  * its runway (`start.runway`) lines up there, the full length ahead. null without the runway in the data.
- *   → { icao, rwy, lengthM, aheadM, at }
+ *   → { icao, rwy, lengthM, aheadM, at, hdgDeg }
  */
 export function departureLineup(mission, aircraft) {
   const icao = mission?.start?.icao || mission?.departure?.icao;
@@ -79,10 +79,13 @@ export function departureLineup(mission, aircraft) {
   const g = _departureGoal(icao, pos.lat, pos.lon, onRwy ? { departure: { runway: mission.start.runway } } : mission);
   if (!g) return null;
   const lengthM = _nmd(g.lat, g.lon, g.end.lat, g.end.lon) * 1852;
-  if (onRwy) return { icao, rwy: g.rwy, lengthM, aheadM: lengthM, at: null };
+  const R = Math.PI / 180, dLon = (g.end.lon - g.lon) * R;                 // the runway's true heading — the wind along it
+  const hdgDeg = ((Math.atan2(Math.sin(dLon) * Math.cos(g.end.lat * R),
+                   Math.cos(g.lat * R) * Math.sin(g.end.lat * R) - Math.sin(g.lat * R) * Math.cos(g.end.lat * R) * Math.cos(dLon)) / R) + 360) % 360;
+  if (onRwy) return { icao, rwy: g.rwy, lengthM, aheadM: lengthM, at: null, hdgDeg };
   const graph = getTaxiGraph(icao, pos.lat, pos.lon);
   const rt = graph ? routeTaxiToRunway(graph, pos, g, g.end) : null;
-  return { icao, rwy: g.rwy, lengthM, aheadM: rt?.remainingM ?? lengthM, at: rt?.remainingM != null ? rt.intersection : null };
+  return { icao, rwy: g.rwy, lengthM, aheadM: rt?.remainingM ?? lengthM, at: rt?.remainingM != null ? rt.intersection : null, hdgDeg };
 }
 
 /* Route from the aircraft to goal, reusing the last one unless it's stale. */

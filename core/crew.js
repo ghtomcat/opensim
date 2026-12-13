@@ -274,7 +274,7 @@ function _checkTakeoffCallouts(ac) {
   }
 
   /* Speed-based callouts (ascending) */
-  const speeds = takeoffSpeeds(ac);
+  const speeds = S.takeoffData ?? takeoffSpeeds(ac);   // the plan's (core/takeoff-plan.js — V1 from the balanced field), else stage 1's
   for (const c of takeoffCalloutsCrossed(resolveTakeoffCallouts(ac.takeoffCallouts, speeds), _prevSpd, currSpd, currWow, speeds?.vr, _takeoffFired)) {
     _takeoffFired.add(c.key);
     if (!c.speak) continue;                              // passed in the air — a "rotate" after lift-off says nothing

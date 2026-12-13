@@ -129,9 +129,12 @@ test('a takeoff offers the failure at V1 and the engine — and the 777 flies wi
   const s = await page.evaluate(() => window.simGetState());
   expect(s.mission.failures.at(-1)).toEqual({ trigger: { type: 'v1' }, type: 'engine_power', value: 0, rampTime: 15, engine: 1 });
 
-  /* the takeoff roll: nothing fails below V1 (core/takeoff-perf.js — = VR for now, 144 kt); at V1 ENG 1 loses its power, ENG 2 doesn't */
-  const V1 = await page.evaluate(async () => (await import('/core/takeoff-perf.js')).v1());
+  /* the takeoff roll: nothing fails below V1 — the plan's (S.takeoffData, the balanced field — core/takeoff-plan.js), below VR;
+     at V1 ENG 1 loses its power, ENG 2 doesn't */
+  const V1 = await page.evaluate(() => window.simGetState().takeoffData.v1);
+  const VR = await page.evaluate(() => window.simGetState().takeoffData.vr);
   expect(V1).toBeGreaterThan(130);
+  expect(V1).toBeLessThan(VR);
   await page.evaluate(() => window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, parkBrake: false, braking: false, athr: false }));
   await page.waitForFunction(v1 => { window.simStep(6, 1 / 60); return window.simGetState().spd >= v1 - 5; }, V1, { polling: 10 });
   expect((await page.evaluate(() => window.simGetState())).engines.map(e => e.factors.failure)).toEqual([1, 1]);
@@ -155,13 +158,14 @@ test('an approach offers no V1; a single-engine aircraft no engine choice', asyn
   await expect(page.locator('.bp-seg button[data-e]')).toHaveCount(0);
 });
 
-test('a takeoff briefs the calculated plan — FIMP: intersection A, the runway ahead, CONF 2, V1 · VR · V2, the plan\'s SID', async ({ page }) => {
+test('a takeoff briefs the calculated plan — FIMP: intersection A, the runway ahead, CONF 2, V1 from the balanced field, the field length, the plan\'s SID', async ({ page }) => {
   await openBriefing(page, 'fimp-takeoff');
   const p = page.locator('#fb-params');
   await expect(p).toContainText('Intersection A');
   await expect(p).toContainText('2,675 m of 3,367');
   await expect(p).toContainText(/Flaps\s*2/);
-  await expect(p).toContainText(/V1 · VR · V2\s*135 · 135 · 150/);
+  await expect(p).toContainText(/V1 · VR · V2\s*133 · 135 · 154/);   // stage 2 (core/takeoff-v1.js) — was 135 · 135 · 150 (V1 = VR)
+  await expect(p).toContainText(/Field length\s*1,903 m/);             // of 2,675 m ahead: fits
   await expect(p).toContainText(/SID\s*DUPN1A/);
 });
 

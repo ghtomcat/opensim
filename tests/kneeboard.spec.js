@@ -37,7 +37,8 @@ test('FIMP: TAKEOFF DATA — runway 14 at A, the runway ahead, flaps 2, the spee
   await expect(kb).toContainText('RWY 14 · INT A');
   await expect(kb).toContainText('2,675 m of 3,367');
   await expect(kb).toContainText('FLAPS 2 · THRUST TOGA');
-  await expect(kb).toContainText('V1 135 · VR 135 · V2 150');
+  await expect(kb).toContainText('V1 133 · VR 135 · V2 154');            // the balanced field (core/takeoff-v1.js)
+  await expect(kb).toContainText('FIELD 1,903 m');
   await expect(kb).toContainText('SID DUPN1A');
   await expect(kb).not.toContainText('162');                     // the A340's old typed V1
 });

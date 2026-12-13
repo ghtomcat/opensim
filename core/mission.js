@@ -18,6 +18,7 @@ import { levelTrim }      from './trim.js';
 import { cruiseFor }      from './flightplan.js';
 import { resolveAircraftConfig } from './aircraft-config.js';
 import { resolveEngine } from './engine-catalog.js';
+import { takeoffPlan } from './takeoff-plan.js';
 import { check }          from './schema/check.js';
 import { mission as missionSchema }   from './schema/mission.js';
 import { aircraft as aircraftSchema } from './schema/aircraft.js';
@@ -192,6 +193,11 @@ export async function loadMission(missionPath, aircraftPath, setup = null) {
   if (mission.weather?.source === 'manual' && mission.weather.icao && mission.weather.manual) {
     setState({ metar: { ...mission.weather.manual } });
   }
+
+  /* The takeoff plan (core/takeoff-plan.js — V1 from the balanced field, the field length), once, for the mission's own
+     weather — as a crew plans on the ATIS: a live METAR arriving later doesn't move V1 under the takeoff roll. The
+     crew's callouts, the PFD's marks, the "at V1" failure and the kneeboard read it; null when not a takeoff. */
+  setState({ takeoffData: aircraft.vehicleType === 'rocket' ? null : takeoffPlan(mission, aircraft) });
 
   /* Rocket-specific state init */
   if (aircraft.vehicleType === 'rocket') {

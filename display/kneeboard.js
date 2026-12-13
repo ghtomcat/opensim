@@ -91,7 +91,7 @@ function _takeoffPage() {
   const key = `${m?.id}/${ac?.id}/${sid}`;
   if (_toPage.key === key) return _toPage.page;
   let p = null;
-  try { p = takeoffPlan(m, ac); } catch (e) { console.warn('[kneeboard] takeoff plan', e); }
+  try { p = S.takeoffData ?? takeoffPlan(m, ac); } catch (e) { console.warn('[kneeboard] takeoff plan', e); }   // the plan stored at the load
   let page = null;
   if (p) {
     const items = [`RWY ${p.rwy ?? '—'}${p.aheadM == null ? '' : p.at ? ` · INT ${p.at}` : ' · FULL LENGTH'}`];
@@ -99,6 +99,7 @@ function _takeoffPage() {
     items.push(`FLAPS ${p.flaps} · THRUST ${p.thrust}`);
     if (p.massT != null) items.push(`WEIGHT ${_n(p.massT)} t`);
     items.push(`V1 ${p.v1} · VR ${p.vr} · V2 ${p.v2}`);
+    if (p.fieldM != null) items.push(`FIELD ${_n(p.fieldM)} m${p.fits === false ? ' — RUNWAY TOO SHORT' : ''}`);
     if (sid) items.push(`SID ${sid}`);
     page = { type: 'briefing', title: 'TAKEOFF DATA', items };
   }
