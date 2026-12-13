@@ -17,6 +17,7 @@ import { machOf, densityRatio, oatC } from './airdata.js';
 import { trimAoADeg } from './trim.js';
 import { vmoAt } from './limits.js';
 import { maxThrustN, ratedThrustN } from './engine-thrust.js';
+import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRates } from './forces.js';
 import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
 import { yawModel, yawStep, windmillDrag, groundYawStep, pedalYawRate, tacRudder } from './yaw.js';
@@ -195,7 +196,6 @@ export function tickPhysics(dt) {
 
 
     /* Aircraft constants */
-    const S_wing   = perf.wingArea  ?? 16.2;
     const mass     = perf.mass      ?? 1157;
     const T_max    = perf.thrustMax ?? 1800;
     /* The thrust available at full lever, all engines: a turbofan's from core/engine-thrust.js (its engine file — the
@@ -204,11 +204,6 @@ export function tickPhysics(dt) {
     const _nEng    = S.engines?.length || ac.engine?.count || 1;   // the engines, also before S.engines is built
     const T_avail  = isTurbofan ? maxThrustN(ac, { altFt: S.alt, mach: machOf(S.spd, S.alt) }) * _nEng : T_max * (rho / 1.225);
     const T_rated  = isTurbofan ? ratedThrustN(ac) * _nEng : T_max;
-    const CL_0     = perf.CL_0     ?? 0.2;
-    const CL_alpha = perf.CL_alpha ?? 5.0;
-    const CL_max   = perf.CL_max   ?? 1.9;
-    const CD_0     = perf.CD_0     ?? 0.028;
-    const k_ind    = perf.inducedK ?? 0.055;
     const Vr       = takeoffVr(ac) ?? 55;       // the rotation gate: VR from core/takeoff-perf.js (the aircraft's own lift)
 
     /* TAC (core/yaw.js tacRudder): the rudder that cancels a thrust asymmetry, lagged — added to
@@ -225,21 +220,15 @@ export function tickPhysics(dt) {
     /* ── Flap actuator ── S.flaps is a discrete selected stage; the AERO must RAMP to it over a
        few seconds, not snap, or each selection steps the drag/lift and punches the VS (≈−3000 fpm)
        before the AP recovers. Interpolate the flap coefficients toward the target stage. */
-    const _flapList = ac.flaps ?? [];
     const _flapsCmd = S.flaps ?? 0;
     if (_flapActual == null) _flapActual = _flapsCmd;
     const _flapRate = dt / 9;                                    // ~9 s of travel per stage — slow enough that the lift balloon stays small
     _flapActual += Math.max(-_flapRate, Math.min(_flapRate, _flapsCmd - _flapActual));
-    const _fi  = Math.max(0, Math.floor(_flapActual));
-    const _ff  = _flapActual - _fi;
-    const _fs0 = _flapList[_fi] ?? {};
-    const _fs1 = _flapList[Math.min(_fi + 1, _flapList.length - 1)] ?? _fs0;
-    const _flapLerp = (k) => (_fs0[k] ?? 0) + ((_fs1[k] ?? 0) - (_fs0[k] ?? 0)) * _ff;
-    const _dCL0f = _flapLerp('dCL_0'), _dCD0f = _flapLerp('dCD_0'), _dCLmaxf = _flapLerp('dCL_max');
+    const _flapC = flapCoeffs(ac, _flapActual);                 // core/forces.js
+    const _dCL0f = _flapC.dCL_0;
 
     /* ── Angular inertia — roll and pitch rates have momentum ── */
     const maxRollRate  = ac.handling?.rollRate  ?? 30;   // deg/s
-    const maxPitchRate = ac.handling?.pitchRate ?? 5;    // deg/s
 
     /* AP lateral channel — when engaged in flight the autopilot banks toward a target heading:
        captured localizer > managed NAV (LNAV) > selected FCU bug. */
@@ -327,41 +316,16 @@ export function tickPhysics(dt) {
     const curPitchRate = S.pitchRate ?? 0;
     const desiredRollRate  = Math.max(-maxRollRate,  Math.min(maxRollRate,
       4.0 * (rollTarget  - S.roll)  - 0.7 * curRollRate));
-    const desiredPitchRate = Math.max(-maxPitchRate, Math.min(maxPitchRate,
-      2.5 * (pitchTarget - S.pitch) - 0.8 * curPitchRate));
 
     const tauRoll  = onGround ? 0.05 : 0.18;
-    const tauPitch = onGround ? 0.05 : 0.30;
     newRollRateVal  = curRollRate  + ((desiredRollRate  - curRollRate)  / tauRoll)  * dt;
-    newPitchRateVal = curPitchRate + ((desiredPitchRate - curPitchRate) / tauPitch) * dt;
 
     newRoll  = Math.max(-maxBank,  Math.min(maxBank,  S.roll  + newRollRateVal  * dt));
-    newPitch = Math.max(-maxPitch, Math.min(maxPitch, S.pitch + newPitchRateVal * dt));
+    const _ps = pitchStep(ac, { pitch: S.pitch, rate: curPitchRate, target: pitchTarget, onGround, dt });   // core/forces.js
+    newPitch = _ps.pitch; newPitchRateVal = _ps.rate;
     /* the nose gear: on the wheels no lower than the ground attitude — or than now, after a nose-low touchdown (the
        target above brings it up, no step) */
     if (onGround && newPitch < Math.min(0, S.pitch)) { newPitch = Math.min(0, S.pitch); newPitchRateVal = Math.max(0, newPitchRateVal); }
-
-    /* Flap effects — smoothed (ramped) coefficients, so a flap selection doesn't step the forces */
-    const CL_max_e = CL_max + _dCLmaxf;
-    const CL_0_e   = CL_0   + _dCL0f;   // camber lift — more CL at the same AoA (slow flight at low pitch)
-    const CD_0_e   = CD_0   + _dCD0f;
-
-    /* Gear drag — retractable aircraft only; fixed-gear drag is baked into CD_0 */
-    const gearDrag = (!ac.fixedGear && S.gear) ? (perf.gearDrag ?? 0) : 0;
-
-    /* Prop/damage drag — seized propeller + battle damage as engine dies */
-    const ePow     = S.enginePower ?? 1.0;
-    const propDrag = (1 - ePow) * 0.022;
-    /* Cooling drag — an open radiator/cowl flap adds parasitic drag (the cruise trade-off) */
-    const coolFlapDrag = (perf.coolFlapDrag ?? 0) * (S.coolFlap ?? 1);
-    const CD_0_eff = CD_0_e + propDrag + gearDrag + coolFlapDrag;
-
-    /* Ground effect — within ~1 wingspan of the ground the wing's induced drag collapses
-       (Wieselsberger) and lift rises a little: the cushion that floats the flare. */
-    const span    = perf.wingSpan ?? Math.sqrt(8.5 * S_wing);            // estimate from area (AR ~8.5) if absent
-    const hOverB  = Math.max(0, S.alt - groundFt) / span;               // height above ground / wingspan
-    const geK     = hOverB < 1.1 ? ((16 * hOverB) ** 2) / (1 + (16 * hOverB) ** 2) : 1;   // induced-drag factor → ~0.4 at touchdown
-    const geLift  = hOverB < 1.1 ? 1 + 0.04 * (1 - Math.min(1, hOverB)) : 1;              // up to +3% CL near the ground (more = floats down the runway)
 
     /* Deceleration onset — brakes/spoilers/reverser don't bite instantly on touchdown.
        _grT accumulates seconds since weight-on-wheels (reset airborne), driving the ramps. */
@@ -369,20 +333,20 @@ export function tickPhysics(dt) {
     const _sbRamp = Math.min(1, _grT / 1.5);                            // spoilers deploy over ~1.5 s
 
     /* Ground spoilers (speedBrake = 2, deployed on touchdown): dump lift to plant the jet on
-       its wheels + add drag to slow the roll-out. Without this they were cosmetic. */
+       its wheels + add drag to slow the roll-out. */
     const _sb     = ac.spoilers ? (S.speedBrake ?? 0) : 0;              // no spoilers in the aircraft data: none
-    const sbCD    = _sb >= 2 ? (ac.spoilers.drag ?? 0.06) * _sbRamp : 0;
-    const sbLift  = _sb >= 2 ? 1 - 0.5 * _sbRamp : 1;                   // spoil up to ~50% of the lift
 
-    /* Aerodynamics — the angle of attack is the pitch above the flight path, α = θ − γ (γ from the vertical speed and
-       the true airspeed, as the flight-path equation below; 0 on the ground): nose-down in a descent the wing still lifts */
+    /* Aerodynamics (core/forces.js — the smoothed flaps, the gear, a dead propeller, the cooling flaps, the ground
+       effect, the ground spoilers). The angle of attack is the pitch above the flight path, α = θ − γ (γ from the
+       vertical speed and the true airspeed, as the flight-path equation below; 0 on the ground): nose-down in a
+       descent the wing still lifts */
     const gammaNow = onGround ? 0 : Math.asin(Math.max(-0.5, Math.min(0.5, ((S.vs ?? 0) / 196.85) / tas_ms)));
     const alpha = newPitch * DEG - gammaNow;
-    const CL_b  = Math.min(CL_max_e, Math.max(-0.5, CL_0_e + CL_alpha * alpha));
-    const CL    = CL_b * geLift * sbLift;                                // ground effect lifts, spoilers dump …
-    const CD    = CD_0_eff + sbCD + k_ind * CL_b * CL_b * geK;           // … spoilers + induced (cut near the ground)
-    const L     = q * S_wing * CL;
-    const D     = q * S_wing * CD + windmillDrag(yawM, q, _engDead);   // + a dead engine's windmilling drag (measured airframes)
+    const _aero = aero(ac, { q, alphaRad: alpha, flap: _flapC, gear: S.gear, ePow: S.enginePower ?? 1.0, coolFlap: S.coolFlap ?? 1,
+                             hAboveGroundFt: S.alt - groundFt, spoiler: groundSpoiler(ac, _sb >= 2, _sbRamp) });
+    const CL       = _aero.CL, CL_max_e = _aero.CL_max_e;
+    const L     = _aero.L;
+    const D     = _aero.D + windmillDrag(yawM, q, _engDead);            // + a dead engine's windmilling drag (measured airframes)
     const T     = isTurbofan ? engShare * T_avail                               // the engines' mean N1 share (above) × the thrust available
                              : throttle * T_avail * engShare;                   // the lever × the engines' mean power
     const W     = mass * 9.81;
@@ -431,15 +395,14 @@ export function tickPhysics(dt) {
       } else {
         _brakeLevel = 0.6;                                            // no autobrake (light aircraft): moderate idle braking, as before
       }
+      /* The tyres' friction and the brakes act on the load the wheels carry — the weight less the wing's lift: at
+         speed with the flaps out the wing still carries most of it, and dumping that lift onto the wheels is the ground
+         spoilers' job (until 2026-12-13 it was μ · W — full brakes from 140 kt stopped as short without spoilers) */
       /* Thrust reverser — real reverse-thrust force while deployed (auto-out >60 kt), spooled
          over ~2.5 s. Lets the reverser do the high-speed work, brakes less, like real ops. */
       const _revFrac    = perf.reverserFrac ?? 0.30;
       const revThrust   = S.thrustReverser ? _revFrac * T_rated * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
-      /* The tyres' friction and the brakes act on the load the wheels carry — the weight less the wing's lift: at
-         speed with the flaps out the wing still carries most of it, and dumping that lift onto the wheels is the ground
-         spoilers' job (until 2026-12-13 it was μ · W — full brakes from 140 kt stopped as short without spoilers) */
-      const N_wheels  = Math.max(0, W - L);
-      const F_net     = T - D - (muGround + braking * muBrake * _brakeLevel * _brakeRamp) * N_wheels - revThrust;
+      const F_net     = T - D - wheelFriction({ W, L, mu: muGround + braking * muBrake * _brakeLevel * _brakeRamp }) - revThrust;
       let   newGs_ms  = Math.max(0, spd_ms_gnd + F_net / mass * dt);
       /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust
          can't creep it forward (works for any type, incl. turbojets without static breakaway). */
@@ -483,11 +446,10 @@ export function tickPhysics(dt) {
       const vz_ms  = (S.vs ?? 0) / 196.85;
       const gamma  = Math.asin(Math.max(-0.5, Math.min(0.5, vz_ms / tas_ms)));
 
-      const a_long = (T * Math.cos(alpha) - D - W * Math.sin(gamma)) / mass;
       /* The flight path bends with the lift's excess over the weight's normal part. Its damping is in the lift itself:
-         α = θ − γ, so a path below the attitude's raises α and the lift, and bends it back (no −k·γ pull toward level) */
-      const dGamma = (L - W * Math.cos(gamma)) / (mass * Math.max(10, tas_ms))
-                   + (S.trim ?? 0) * 0.0015;            // trim — shifts pitch equilibrium
+         α = θ − γ, so a path below the attitude's raises α and the lift, and bends it back (no −k·γ pull toward level).
+         core/forces.js; the trim shifts the pitch equilibrium */
+      const { aLong: a_long, dGamma } = flightPathRates({ T, D, L, W, mass, alphaRad: alpha, gammaRad: gamma, tasMs: tas_ms, trim: S.trim ?? 0 });
 
       const newTas_ms = Math.max(0, tas_ms + a_long * dt);   // integrate TAS (forces are real); display IAS
       const newGamma  = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, gamma + dGamma * dt));
