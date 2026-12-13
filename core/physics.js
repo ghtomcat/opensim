@@ -139,6 +139,16 @@ export function tickPhysics(dt) {
     }
   }
 
+  /* ── Wind ── (up here: the ground roll reads its component along the nose — the airspeed standing still) */
+  const wx = _getWind();
+  const windSpd_ms  = wx.spd * 0.5144;
+  const windDir_rad = wx.dir * DEG;
+  // Wind FROM → air moves in opposite direction
+  const windN_ms = windSpd_ms * Math.cos(windDir_rad + Math.PI);
+  const windE_ms = windSpd_ms * Math.sin(windDir_rad + Math.PI);
+
+  let newGs = null;   // kt over the ground — the ground roll's own state (S.gs); null in the air until dead reckoning
+
   if (ac.manualControl) {
     /* ── Shared setup ── */
     const perf = ac.performance ?? {};
@@ -380,9 +390,17 @@ export function tickPhysics(dt) {
       const muStatic = perf.muStatic ?? muRoll * 1.8;   // breakaway: idle won't roll a parked jet
       const muBrake = perf.muBrake ?? 0.35;
       const engineDead = (S.enginePower ?? 1.0) < 0.05;
-      /* Use actual (unclamped) speed for ground dynamics — spd_ms is clamped to 1 kt
-         for the flight model only (prevents division-by-zero in gamma calculation). */
-      const spd_ms_gnd = S.spd * 0.5144;
+      /* The speed over the ground — what the wheels roll at and the forces change (F/m). The airspeed follows from it:
+         along the nose the true airspeed is the ground speed plus the headwind (the wind along the nose; a crosswind
+         doesn't drift the wheels), the IAS that through the day's air. Kept as S.gs from frame to frame; derived again
+         from the IAS when someone else set the speed (a quick start, a test, the touchdown from the air). Standing
+         still the IAS is the headwind — until 2026-12-13 the IAS itself was integrated and the wind did nothing here. */
+      const sig       = Math.max(0.05, rho / 1.225);
+      const headw_ms  = -(windN_ms * Math.cos(S.hdg * DEG) + windE_ms * Math.sin(S.hdg * DEG));
+      const ownGs     = S.wow && S.gs != null && S.gsFor === S.spd;
+      const spd_ms_gnd = ownGs ? S.gs * 0.5144
+                       : S.spd < 1 ? 0                                                     // at rest (a tailwind reads 0 too)
+                       : Math.max(0, S.spd * 0.5144 / Math.sqrt(sig) - headw_ms);
       /* Parking brake latches full braking (holds against thrust even at a standstill);
          momentary brakes / idle-stop only bite once actually rolling. */
       const braking = (S.parkBrake || ((_idleThr || engineDead || S.braking) && spd_ms_gnd > 0.5)) ? 1 : 0;
@@ -412,18 +430,20 @@ export function tickPhysics(dt) {
       const _revFrac    = perf.reverserFrac ?? 0.30;
       const revThrust   = S.thrustReverser ? _revFrac * T_rated * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
       const F_net     = T - D - (muGround + braking * muBrake * _brakeLevel * _brakeRamp) * W - revThrust;
-      let   newSpd_ms = Math.max(0, spd_ms_gnd + F_net / mass * dt);
+      let   newGs_ms  = Math.max(0, spd_ms_gnd + F_net / mass * dt);
       /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust
          can't creep it forward (works for any type, incl. turbojets without static breakaway). */
-      if (S.parkBrake && spd_ms_gnd < 1.0 && F_net > 0) newSpd_ms = Math.min(newSpd_ms, spd_ms_gnd);
+      if (S.parkBrake && spd_ms_gnd < 1.0 && F_net > 0) newGs_ms = Math.min(newGs_ms, spd_ms_gnd);
+      const newSpd_ms = newGs_ms;   // the wheels' speed — the nosewheel steering and the yaw below turn the path at it
 
-      newSpd = newSpd_ms / 0.5144;
+      newGs  = newGs_ms / 0.5144;
+      newSpd = Math.max(0, (newGs_ms + headw_ms) * Math.sqrt(sig)) / 0.5144;   // the IAS: the airspeed along the nose
       newAlt = groundFt;
       vs     = 0;
       if (S.aircraft?.manualControl) {
         /* Nose-wheel steering: yaw rate ∝ steer angle × ground speed, so it only
            turns while rolling (can't pivot a stationary aircraft). Capped at 30°/s. */
-        const yawRate = Math.max(-30, Math.min(30, (S.steer ?? 0) * newSpd * 1.1));  // °/s
+        const yawRate = Math.max(-30, Math.min(30, (S.steer ?? 0) * newGs * 1.1));   // °/s — at the wheels' speed
         if (yawM) {
           /* Measured airframe (core/yaw.js): the pedals steer the nosewheel too; thrust asymmetry
              and the rudder turn the nose beyond that once the nosewheel can't hold it sideways. */
@@ -440,7 +460,7 @@ export function tickPhysics(dt) {
              steers with its pedals); full pedal = full steering. */
           const rud = (S.rudder ?? 0) + (S.rudderTrim ?? 0);
           const steerYaw = rud === 0 ? yawRate
-            : Math.max(-30, Math.min(30, Math.max(-1, Math.min(1, (S.steer ?? 0) + rud)) * newSpd * 1.1));
+            : Math.max(-30, Math.min(30, Math.max(-1, Math.min(1, (S.steer ?? 0) + rud)) * newGs * 1.1));
           newHdg = (((S.hdg + steerYaw * dt) % 360) + 360) % 360;
         }
       } else {
@@ -559,14 +579,6 @@ export function tickPhysics(dt) {
     fma = ac.manufacturer === 'boeing' ? computeBoeingFMA(fp) : computeAirbusFMA(fp);
   }
 
-  /* ── Wind ── */
-  const wx = _getWind();
-  const windSpd_ms  = wx.spd * 0.5144;
-  const windDir_rad = wx.dir * DEG;
-  // Wind FROM → air moves in opposite direction
-  const windN_ms = windSpd_ms * Math.cos(windDir_rad + Math.PI);
-  const windE_ms = windSpd_ms * Math.sin(windDir_rad + Math.PI);
-
   /* ── Turbulence — vertical buffeting only; roll noise causes terrain jitter ── */
   const turb = wx.turbulence ?? 0;
   if (turb > 0 && !newWow) {
@@ -579,12 +591,14 @@ export function tickPhysics(dt) {
   const hdgRad = (newHdg + newBeta) * DEG;           // the flight path: the nose + sideslip
   const cosLat = Math.cos(S.lat * DEG);
   const _rhoRatio = densityRatio(newAlt);                                              // ρ/ρ₀ at the new altitude (the day's)
-  const _tasMs    = newSpd * 0.5144 / Math.sqrt(Math.max(0.05, _rhoRatio));            // groundspeed ≈ TAS (IAS→TAS)
+  const _tasMs    = newGs != null && newWow ? newGs * 0.5144                           // on the wheels: the ground roll's speed
+                  : newSpd * 0.5144 / Math.sqrt(Math.max(0.05, _rhoRatio));            // in the air: TAS (IAS→TAS), the wind added below
   const acN_ms = _tasMs * Math.cos(hdgRad);
   const acE_ms = _tasMs * Math.sin(hdgRad);
   const gndN_ms = acN_ms + (newWow ? 0 : windN_ms);
   const gndE_ms = acE_ms + (newWow ? 0 : windE_ms);
   const newLat  = S.lat + gndN_ms / 1852 / 60 * dt;
+  const gsOut   = Math.hypot(gndN_ms, gndE_ms) / 0.5144;   // kt over the ground — the ND's GS, the ground roll's state
   const newLon  = S.lon + gndE_ms / 1852 / 60 / cosLat * dt;
 
   /* The rates carry to the next frame — the attitude's momentum (until 2026-11-15 they were declared inside the
@@ -724,7 +738,8 @@ export function tickPhysics(dt) {
     }
   }
 
-  setState({ alt: newAlt, spd: newSpd, hdg: pbHdg, pitch: newPitch, roll: newRoll,
+  /* gs: kt over the ground; gsFor: the IAS a ground-roll frame went with — the next frame carries S.gs on (else derived again) */
+  setState({ alt: newAlt, spd: newSpd, gs: gsOut, gsFor: newGs != null ? newSpd : null, hdg: pbHdg, pitch: newPitch, roll: newRoll,
              beta: newBeta, yawDev: newYawDev, latAccel: newLatAccel,   // the yaw axis (core/yaw.js), deg · deg/s · m/s²
              tacRudder: newTacRudder,                                     // TAC's rudder (core/yaw.js tacRudder)
              rollRate: newRollRate, pitchRate: newPitchRate, fieldElev: _grdElev,   // nearer airport — drives the shadow's AGL gate (outside.js), all panels

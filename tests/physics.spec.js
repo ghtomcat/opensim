@@ -528,3 +528,39 @@ test('a hot day: the 777 runs ~7 % further at 40 °C than at 15 °C, lifting off
   expect(hot.m / std.m).toBeLessThan(1.20);
   expect(Math.abs(hot.kt - std.kt)).toBeLessThan(3);
 });
+
+/* The ground roll integrates the speed over the ground (core/physics.js, 2026-12-13): the IAS follows from it, the
+   headwind and the day's air. Before, the IAS itself was integrated and the wind did nothing on the ground. Measured
+   (777, flaps 5, 15 °C): calm 1,054 m, a 15 kt headwind 885 m, a 10 kt tailwind 1,172 m — liftoff at ~157 kt IAS each. */
+test('the wind on the takeoff roll: a 15 kt headwind reads 15 kt standing still and shortens the run ~16 %', async ({ page }) => {
+  const roll = async (headKt) => {
+    await loadSim(page, 'singapore-london');
+    return page.evaluate((headKt) => {
+      const s0 = window.simGetState(), wdir = headKt >= 0 ? s0.hdg : (s0.hdg + 180) % 360, wspd = Math.abs(headKt);
+      const wx = { wdir, wspd, temp: 15, altim: 1013.25, turbulence: 0 };
+      window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', manual: wx } }, metar: wx });
+      window.simStep(60);
+      const rest = window.simGetState().spd;
+      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, parkBrake: false, braking: false,
+                           athr: false, pitchT: 10, flaps: 1, prevFlaps: 1 });
+      const a = window.simGetState(), R = Math.PI / 180;
+      for (let i = 0; i < 90 * 60; i++) {
+        window.simStep(1);
+        const s = window.simGetState();
+        if (!s.wow) {
+          const h = Math.sin((s.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(s.lat * R) * Math.sin((s.lon - a.lon) * R / 2) ** 2;
+          return { rest, m: 2 * 6371000 * Math.asin(Math.sqrt(h)), ias: s.spd, gs: s.gs };
+        }
+      }
+      return null;
+    }, headKt);
+  };
+  const calm = await roll(0), head = await roll(15), tail = await roll(-10);
+  expect(Math.abs(head.rest - 15)).toBeLessThan(1);                 // the airspeed standing in the wind
+  expect(tail.rest).toBe(0);                                         // a tailwind reads nothing
+  expect(head.m / calm.m).toBeGreaterThan(0.78);
+  expect(head.m / calm.m).toBeLessThan(0.90);
+  expect(tail.m / calm.m).toBeGreaterThan(1.06);
+  expect(Math.abs(head.ias - calm.ias)).toBeLessThan(3);           // the same liftoff IAS …
+  expect(calm.gs - head.gs).toBeGreaterThan(10);                     // … at less speed over the ground
+});
