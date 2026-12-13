@@ -435,7 +435,11 @@ export function tickPhysics(dt) {
          over ~2.5 s. Lets the reverser do the high-speed work, brakes less, like real ops. */
       const _revFrac    = perf.reverserFrac ?? 0.30;
       const revThrust   = S.thrustReverser ? _revFrac * T_rated * (rho / 1.225) * Math.min(1, _grT / 2.5) : 0;
-      const F_net     = T - D - (muGround + braking * muBrake * _brakeLevel * _brakeRamp) * W - revThrust;
+      /* The tyres' friction and the brakes act on the load the wheels carry — the weight less the wing's lift: at
+         speed with the flaps out the wing still carries most of it, and dumping that lift onto the wheels is the ground
+         spoilers' job (until 2026-12-13 it was μ · W — full brakes from 140 kt stopped as short without spoilers) */
+      const N_wheels  = Math.max(0, W - L);
+      const F_net     = T - D - (muGround + braking * muBrake * _brakeLevel * _brakeRamp) * N_wheels - revThrust;
       let   newGs_ms  = Math.max(0, spd_ms_gnd + F_net / mass * dt);
       /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust
          can't creep it forward (works for any type, incl. turbojets without static breakaway). */

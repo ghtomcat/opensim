@@ -617,3 +617,30 @@ test('the nose gear: stick forward past VR keeps the 777 at 0° on the runway, f
   expect(r.wow).toBe(true);          // still rolling, the nose on the runway
   expect(r.minPitch).toBe(0);        // never below the ground attitude
 });
+
+/* The brakes act on the load the wheels carry, W − L (core/physics.js, 2026-12-13): with the ground spoilers out the
+   lift is dumped onto the wheels. Measured (777, flaps 30, full brakes from 140 kt, calm): spoilers out 656 m, in 967 m
+   — before, μ · W: 541 / 561 m. */
+test('full brakes from 140 kt: the ground spoilers shorten the stop by a third — the wheels carry the weight less the lift', async ({ page }) => {
+  const stop = async (speedBrake) => {
+    await loadSim(page, 'singapore-london');
+    return page.evaluate((speedBrake) => {
+      const s0 = window.simGetState(), wx = { wdir: 0, wspd: 0, temp: 15, altim: 1013.25, turbulence: 0 };
+      window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', manual: wx } }, metar: wx });
+      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 0, n1: 22, athr: false, spd: 140, gs: null,
+                           groundRollT: 5, flaps: 3, prevFlaps: 3, pitchT: 0, thrustReverser: false, parkBrake: false,
+                           speedBrake, autobrake: 'OFF', braking: true });
+      const a = window.simGetState(), R = Math.PI / 180;
+      for (let i = 0; i < 90 * 60; i++) {
+        window.simStep(1);
+        const s = window.simGetState();
+        if (s.gs < 1) return 2 * 6371000 * Math.asin(Math.sqrt(Math.sin((s.lat - a.lat) * R / 2) ** 2
+                         + Math.cos(a.lat * R) * Math.cos(s.lat * R) * Math.sin((s.lon - a.lon) * R / 2) ** 2));
+      }
+      return null;
+    }, speedBrake);
+  };
+  const out = await stop(2), stowed = await stop(0);
+  expect(out).toBeGreaterThan(550);                  // ~0.4 g mean — not more than the tyres give
+  expect(stowed / out).toBeGreaterThan(1.3);
+});
