@@ -6,11 +6,15 @@
    (departure or arrival threshold). Still a flat plane (issues.md, "The ground is
    flat"); this is the one place that decides it.
    runwayOffset(rw, crs, lat, lon) — the position against a runway's threshold and
-   centreline, read by the ILS and the runway-vacate detection (later the overrun).
+   centreline, read by the ILS and the runway-vacate detection.
+   pavementAt(icaos, lat, lon) — on a runway, on a taxiway, or how far off the paved
+   surface (for the overrun and veer-off rules — issues.md, *Contact without consequence*).
    ═══════════════════════════════════════════════════════════════ */
 
 import { runwayThreshold } from './mission-start.js';
 import { gcNm, bearingDeg } from './geo.js';
+import { RUNWAYS } from '../data/runways-data.js';
+import { TAXI_WAYS } from '../data/taxi-data.js';
 
 /**
  * The field the aircraft is AT, chosen by the NEARER airport (ft). On an arrival the departure field (e.g. KBZN
@@ -41,4 +45,86 @@ export function runwayOffset(rw, crs, lat, lon) {
   const angOffDeg = ((bearingDeg(rw.thr[0], rw.thr[1], lat, lon) - (crs + 180) + 540) % 360) - 180;
   const aOff      = angOffDeg * Math.PI / 180;
   return { dNm, angOffDeg, alongNm: dNm * Math.cos(aOff), xtkM: Math.abs(dNm * 1852 * Math.sin(aOff)) };
+}
+
+/* ── The paved surface ──────────────────────────────────────────────────────────────────────────────────────────────
+   Runways: rectangles from the bundled runway ends (OurAirports — the physical ends; stopways and clearways aren't in
+   the data) and widths. Taxiways: the OSM centre lines (taxiways and the stands' lead-in lines), widened by
+   TAXIWAY_HALF_WIDTH_M. Aprons are not in the data — a stand's lead-in line is the only apron surface known. */
+
+/* Half of a code E taxiway's 23 m (ICAO Annex 14 — the A350's and the 777's code; code F is 25 m, code C 15 m).
+   From general knowledge, not from a file in sources/ — to source. The OSM centre lines are good to a few metres;
+   the rules reading pavementAt() carry their own margin. */
+export const TAXIWAY_HALF_WIDTH_M = 11.5;
+
+const CELL_M = 200;              // the taxiway grid's cell; offM is exact up to this distance from a taxiway
+const _M_PER_DEG = 111320;
+const _surfaces = new Map();     // icao → { lat0, lon0, cl, runways: [...], cells: Map<'i,j', seg[]> } | null
+
+/* An airport's surfaces in local metres (x east, y north) about its first runway end, built once */
+function _surfacesOf(icao) {
+  if (_surfaces.has(icao)) return _surfaces.get(icao);
+  const rws = RUNWAYS[icao];
+  if (!rws?.length) { _surfaces.set(icao, null); return null; }
+  const lat0 = rws[0].a[0], lon0 = rws[0].a[1], cl = Math.cos(lat0 * Math.PI / 180);
+  const xy = (lat, lon) => [(lon - lon0) * _M_PER_DEG * cl, (lat - lat0) * _M_PER_DEG];
+  const runways = rws.map(r => {
+    const [ax, ay] = xy(r.a[0], r.a[1]), [bx, by] = xy(r.b[0], r.b[1]);
+    const L = Math.hypot(bx - ax, by - ay);
+    return { ref: r.ref, ax, ay, ux: (bx - ax) / L, uy: (by - ay) / L, L, halfW: (r.widthM ?? 45) / 2 };
+  });
+  const cells = new Map();
+  for (const w of TAXI_WAYS[icao] ?? []) {
+    for (let i = 0; i < w.g.length - 1; i++) {
+      const [ax, ay] = xy(w.g[i][0], w.g[i][1]), [bx, by] = xy(w.g[i + 1][0], w.g[i + 1][1]);
+      const seg = { ax, ay, bx, by, ref: w.r ?? '' };
+      for (let ci = Math.floor(Math.min(ax, bx) / CELL_M); ci <= Math.floor(Math.max(ax, bx) / CELL_M); ci++)
+        for (let cj = Math.floor(Math.min(ay, by) / CELL_M); cj <= Math.floor(Math.max(ay, by) / CELL_M); cj++) {
+          const k = `${ci},${cj}`;
+          if (!cells.has(k)) cells.set(k, []);
+          cells.get(k).push(seg);
+        }
+    }
+  }
+  const s = { lat0, lon0, cl, runways, cells };
+  _surfaces.set(icao, s);
+  return s;
+}
+
+/* The distance (m) from (px, py) to the segment a–b */
+function _segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = L2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2)) : 0;
+  return Math.hypot(px - ax - dx * t, py - ay - dy * t);
+}
+
+/**
+ * pavementAt(icaos, lat, lon) → null (none of the airports has runway data — unknown), or
+ *   { surface: 'runway' | 'taxiway' | null, ref, offM }
+ * icaos: the airports to look at (the mission's departure and arrival). surface: what the point is on — a runway
+ * first, then a taxiway; null: off the paved surface. ref: that runway's ("10/28") or taxiway's ("E") name, or off it
+ * the nearest's. offM: the distance outside the nearest pavement edge, 0 on it — exact within CELL_M of a taxiway,
+ * beyond that the distance to the nearest runway.
+ */
+export function pavementAt(icaos, lat, lon) {
+  let best = null;
+  for (const icao of new Set(icaos.filter(Boolean))) {
+    const s = _surfacesOf(icao);
+    if (!s) continue;
+    const px = (lon - s.lon0) * _M_PER_DEG * s.cl, py = (lat - s.lat0) * _M_PER_DEG;
+    for (const r of s.runways) {
+      const along = (px - r.ax) * r.ux + (py - r.ay) * r.uy, xtk = Math.abs((px - r.ax) * r.uy - (py - r.ay) * r.ux);
+      const offM = Math.hypot(Math.max(0, -along, along - r.L), Math.max(0, xtk - r.halfW));
+      if (offM === 0) return { surface: 'runway', ref: r.ref, offM: 0 };
+      if (!best || offM < best.offM) best = { surface: null, ref: r.ref, offM };
+    }
+    const ci = Math.floor(px / CELL_M), cj = Math.floor(py / CELL_M);
+    for (let i = ci - 1; i <= ci + 1; i++)
+      for (let j = cj - 1; j <= cj + 1; j++)
+        for (const g of s.cells.get(`${i},${j}`) ?? []) {
+          const offM = Math.max(0, _segDist(px, py, g.ax, g.ay, g.bx, g.by) - TAXIWAY_HALF_WIDTH_M);
+          if (!best || offM < best.offM) best = { surface: offM === 0 ? 'taxiway' : null, ref: g.ref, offM };
+        }
+  }
+  return best;
 }

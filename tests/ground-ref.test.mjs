@@ -1,13 +1,16 @@
 /**
  * Where the aircraft is: the ground (core/ground-ref.js fieldElevation — the nearer airport's field), the position
  * against a runway (runwayOffset — distance, angle off, along- and cross-track) and the runway-vacate detection
- * (core/taxi.js vacateCheck — off the landing runway at taxi speed). Real runway data: LSZH 28, LSGG 22.
+ * (core/taxi.js vacateCheck — off the landing runway at taxi speed), the paved surface (pavementAt — on a runway, on a
+ * taxiway, or how far off). Real runway and taxiway data: LSZH 28, LSGG 22.
  *
  * Run:  node --test tests/ground-ref.test.mjs
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldElevation, runwayOffset } from '../core/ground-ref.js';
+import { fieldElevation, runwayOffset, pavementAt, TAXIWAY_HALF_WIDTH_M } from '../core/ground-ref.js';
+import { gcNm } from '../core/geo.js';
+import { TAXI_WAYS } from '../data/taxi-data.js';
 import { runwayThreshold } from '../core/mission-start.js';
 import { vacateCheck } from '../core/taxi.js';
 
@@ -59,4 +62,43 @@ test('vacate: slow, on the wheels and clear of the edge (half the width + 6 m) �
   assert.equal(vacateCheck(st(40, 45)), null);                          // too fast — not an exit
   assert.equal(vacateCheck(st(40, 15, false)), null);                   // in the air
   assert.equal(vacateCheck({ ...off, vacated: true }), null);           // latched once
+});
+
+/* ── The paved surface ── */
+const KM = 1 / 1.852;   // nm
+
+test('pavementAt: on runway 28 — its centreline and inside its 60 m width; outside it, off the runway', () => {
+  const at = (d, rightM) => { const p = from(ZH.thr, ZH.hdg, d, rightM); return pavementAt(['LSZH'], p.lat, p.lon); };
+  assert.deepEqual(at(1 * KM, 0), { surface: 'runway', ref: '10/28', offM: 0 });
+  assert.equal(at(1 * KM, 25).surface, 'runway');
+  assert.notEqual(at(1 * KM, 35).surface, 'runway');
+});
+
+test('pavementAt: 100 m past the runway\'s end — off the pavement, ~100 m from its edge', () => {
+  const lenNm = gcNm(ZH.thr[0], ZH.thr[1], ZH.far[0], ZH.far[1]);
+  const p = from(ZH.thr, ZH.hdg, lenNm + 0.1 * KM), r = pavementAt(['LSZH'], p.lat, p.lon);
+  assert.equal(r.surface, null);
+  assert.ok(r.offM > 50 && r.offM < 105, `offM ${r.offM}`);   // the runway's end, or the perimeter taxiway if nearer
+});
+
+test('pavementAt: on a taxiway\'s centre line and within its half-width', () => {
+  const e = TAXI_WAYS.LSZH.find(w => w.k === 't' && w.r === 'E'), [a, b] = [e.g[0], e.g[1]];
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  assert.deepEqual(pavementAt(['LSZH'], ...mid), { surface: 'taxiway', ref: 'E', offM: 0 });
+  assert.equal(TAXIWAY_HALF_WIDTH_M, 11.5);
+});
+
+test('pavementAt: the A350 vacate scenario\'s turn — in the grass between runway 28 and taxiway F', () => {
+  const r = pavementAt(['LSZH'], 47.45844, 8.55152);   // probed 2026-12-14: 1,437 m down 28, 58 m right of its centreline
+  assert.equal(r.surface, null);
+  assert.ok(r.offM > 20 && r.offM < 30, `offM ${r.offM}`);
+});
+
+test('pavementAt: two airports — each point against its own; no runway data: null (unknown, not off)', () => {
+  const g = from(GVA.thr, GVA.hdg, 1 * KM);
+  assert.equal(pavementAt(['LSZH', 'LSGG'], g.lat, g.lon).surface, 'runway');
+  assert.equal(pavementAt(['XXXX'], g.lat, g.lon), null);
+  assert.equal(pavementAt([null, undefined], g.lat, g.lon), null);
+  const far = from(ZH.thr, ZH.hdg + 90, 10 * KM);
+  assert.ok(pavementAt(['LSZH'], far.lat, far.lon).offM > 5000);   // far away: the distance to the nearest runway
 });
