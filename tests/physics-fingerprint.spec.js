@@ -80,6 +80,16 @@ const SCENARIOS = {
     run(180);
   } },
 
+  /* Avro 504K over Melun: the rotary engine's gyroscopic precession — a pull, then a bank each way, at full power. The
+     stick self-centres without a key (core/input.js), so the attitude targets are held every frame */
+  'avro-gyro': { mission: 'melun-1918', fly: ({ run, set }) => {
+    set({ paused: false, engineState: 'running', enginePower: 1, lever: 1 });
+    const hold = (pitchT, rollT) => () => { set({ pitchT, rollT }); };
+    run(20, hold(8, 0));
+    run(15, hold(8, -30));
+    run(20, hold(2, 30));
+  } },
+
   /* Bf 109, Hahnweide: full power, takeoff and climb — the coolant heat balance against the day's air */
   'bf109-cooling': { mission: 'hahnweide-1944', fly: ({ run, set }) => {
     set({ paused: false, parkBrake: false, engineState: 'running', enginePower: 1, magnetos: 'BOTH', lever: 1, pitchT: 8 });
