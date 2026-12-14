@@ -749,9 +749,10 @@ and the aircraft JSON, calls the modules below in a fixed order, and ends in a s
 its result (most of them pure, `S` passed in as `st`); `tickPhysics` decides the order and
 writes. Rockets (`core/rocket.js`) have their own ticker and are described separately.
 
-The split from one 680-line function (2026-12-13/14, `issues.md` → *`tickPhysics()` is one
-640-line function*) was behaviour-preserving, held by `tests/physics-fingerprint.spec.js`
-(eleven flights compared bit for bit — `testing.md` → *Physics fingerprints*).
+The split from one 680-line function (2026-12-13/14, `2008ceb` … `8ab4afd`) was
+behaviour-preserving, held by `tests/physics-fingerprint.spec.js` (eleven flights compared
+bit for bit — `testing.md` → *Physics fingerprints*); the pure parts have unit tests
+(`tests/ground-ref`, `ils`, `autopilot`, `crash`, `cooling` `.test.mjs`).
 
 ### 7.1 One tick, in order
 
