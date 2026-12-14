@@ -157,6 +157,7 @@ export async function loadMission(missionPath, aircraftPath, setup = null) {
     reverserOnT: null,
     crashed: false,
     crashReason: null,
+    damage: [], pavementOffM: null,   // the contact rules' damage (core/crash.js) and the paved surface (core/physics.js)
     comPanelVisible: false,
     cockpitView: 'forward',
     pushbackStart: null,        // set (S.time, s) when pushback requested → retracts the gate's bridge

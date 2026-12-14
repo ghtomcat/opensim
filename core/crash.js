@@ -2,11 +2,12 @@
    OpenSim — core/crash.js
    The contact rules — a list, decided once per tick from the state before and after it.
    Each rule returns an event or nothing; each event has a severity: 'crash' (the flight
-   ends) or 'damage' (it goes on — none yet). Today's rules, in order: a hard landing, a
-   gear-up landing, an overspeed, flight into terrain — all crashes. Pure: core/physics.js
-   applies the result (the crash state, the engines off, the black-box event). The plan for
-   the cases still to come (tail / nacelle / wingtip strike, overrun): issues.md → *Contact
-   without consequence*.
+   ends) or 'damage' (it goes on — logged; its effects to come). Today's rules, in order: a
+   hard landing, a gear-up landing, a runway excursion (by the speed: damage or a crash), an
+   overspeed, flight into terrain. Pure: core/physics.js applies the result (a crash: the
+   crash state, the engines off, the black-box event; damage: S.damage and the black box).
+   The plan for the cases still to come (tail / nacelle / wingtip strike): issues.md →
+   *Contact without consequence*.
    ═══════════════════════════════════════════════════════════════ */
 
 import { vmoAt } from './limits.js';
@@ -15,12 +16,21 @@ import { machOf } from './airdata.js';
 export const CRASH_VS_FPM   = -800;    // hard landing: touchdown VS below this → crash
 export const CRASH_OVERSPD  = 1.15;    // overspeed: above the limit (envelope.vne / vmo) × this factor → structural failure
 export const CRASH_OVERMACH = 0.07;    // … or above envelope.mmo + this (Markus, 2026-11-13 — a stand-in for the design dive Mach)
+/* A runway excursion — off the paved surface on the wheels (core/ground-ref.js pavementAt): the end (an overrun), the
+   side (a veer-off), or a touchdown short of it. Two tiers (Markus, 2026-12-14), both assumptions until sourced — the
+   outcome depends on what lies beyond the runway (grass, a safety area, an arrestor bed, a fence, a ravine) more than
+   on the speed: */
+export const EXCURSION_DAMAGE_KT = 15;   // leaving the pavement at this ground speed or more → damage
+export const EXCURSION_CRASH_KT  = 60;   // off it above this → a crash
+export const EXCURSION_MARGIN_M  = 5;    // off by more than this — the OSM taxiway centre lines are good to a few metres
 
 /**
  * The rules, in their order. check(ac, before, after) → null, or { reason } — the crash screen's text —
- * and { log } — the black box's.
- *   before: { wow, gearAnim } — weight on wheels before this tick; the gear's travel (0 up … 1 down and locked)
- *   after:  { wow, vs, spd, alt, terrainFt, fieldElev } — vs ft/min; spd kt IAS; alt, terrainFt, fieldElev ft
+ * and { log } — the black box's; a rule without a fixed severity names it in the result ({ severity }).
+ *   before: { wow, gearAnim, offM } — weight on wheels before this tick; the gear's travel (0 up … 1 down and locked);
+ *           offM: m off the paved surface (null: in the air, or no runway data)
+ *   after:  { wow, vs, spd, gs, alt, terrainFt, fieldElev, offM } — vs ft/min; spd kt IAS; gs kt over the ground;
+ *           alt, terrainFt, fieldElev ft; offM as before
  */
 export const CONTACT_RULES = [
   {
@@ -41,6 +51,19 @@ export const CONTACT_RULES = [
       if (pos >= 1) return null;
       const why = pos <= 0 ? 'GEAR UP' : `GEAR NOT LOCKED  (${Math.round(pos * 100)} % down)`;
       return { reason: `GEAR-UP LANDING  ${why}`, log: `GEAR-UP LANDING ${why.replace(/\s+/g, ' ')}` };
+    },
+  },
+  {
+    rule: 'runway-excursion', severity: null,   // by the speed — the check names it
+    // Above EXCURSION_CRASH_KT off the pavement: a crash, whenever (also after leaving it slowly and speeding up). Leaving
+    // it at EXCURSION_DAMAGE_KT or more: damage, once — on the tick it leaves (or touches down off it).
+    check: (ac, before, { wow, gs, offM }) => {
+      if (!wow || offM == null || offM <= EXCURSION_MARGIN_M) return null;
+      const kt = gs ?? 0, why = `${Math.round(kt)} kt  (${Math.round(offM)} m off the pavement)`;
+      const text = { reason: `RUNWAY EXCURSION  ${why}`, log: `RUNWAY EXCURSION ${why.replace(/\s+/g, ' ')}` };
+      if (kt > EXCURSION_CRASH_KT) return { severity: 'crash', ...text };
+      const left = before.offM == null || before.offM <= EXCURSION_MARGIN_M;
+      return left && kt >= EXCURSION_DAMAGE_KT ? { severity: 'damage', ...text } : null;
     },
   },
   {
@@ -74,7 +97,7 @@ export function contactCheck(ac, before, after) {
   const events = [];
   for (const { rule, severity, check } of CONTACT_RULES) {
     const hit = check(ac, before, after);
-    if (hit) events.push({ rule, severity, ...hit });
+    if (hit) events.push({ rule, ...hit, severity: hit.severity ?? severity });
   }
   return events;
 }

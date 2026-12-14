@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldElevation, runwayOffset, pavementAt, TAXIWAY_HALF_WIDTH_M } from '../core/ground-ref.js';
+import { fieldElevation, runwayOffset, pavementAt, TAXIWAY_HALF_WIDTH_M, OFF_AIRPORT_M } from '../core/ground-ref.js';
 import { gcNm } from '../core/geo.js';
 import { TAXI_WAYS } from '../data/taxi-data.js';
 import { runwayThreshold } from '../core/mission-start.js';
@@ -99,6 +99,12 @@ test('pavementAt: two airports — each point against its own; no runway data: n
   assert.equal(pavementAt(['LSZH', 'LSGG'], g.lat, g.lon).surface, 'runway');
   assert.equal(pavementAt(['XXXX'], g.lat, g.lon), null);
   assert.equal(pavementAt([null, undefined], g.lat, g.lon), null);
-  const far = from(ZH.thr, ZH.hdg + 90, 10 * KM);
-  assert.ok(pavementAt(['LSZH'], far.lat, far.lon).offM > 5000);   // far away: the distance to the nearest runway
+});
+
+test('pavementAt: off the airport — more than 2 km from all its pavement — unknown (null), not off', () => {
+  assert.equal(OFF_AIRPORT_M, 2000);
+  const near = from(ZH.thr, ZH.hdg + 90, 1.5 * KM), far = from(ZH.thr, ZH.hdg + 90, 10 * KM);
+  assert.ok(pavementAt(['LSZH'], near.lat, near.lon).offM > 0);
+  assert.equal(pavementAt(['LSZH'], far.lat, far.lon), null);
+  assert.equal(pavementAt(['ULMM'], 69.4, 29.05), null);   // the Wolfskopf's landing on the ice, 163 km from ULMM (Murmansk)
 });

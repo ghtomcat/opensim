@@ -58,6 +58,10 @@ export function runwayOffset(rw, crs, lat, lon) {
 export const TAXIWAY_HALF_WIDTH_M = 11.5;
 
 const CELL_M = 200;              // the taxiway grid's cell; offM is exact up to this distance from a taxiway
+/* Beyond this from every runway and taxiway the point is off the airport, and the data doesn't know the ground there
+   (a field, a frozen lake — the Wolfskopf's landing on the ice, any off-airport landing): null, not "off the pavement".
+   An overrun or a veer-off happens within a few hundred metres. An assumption (2026-12-14). */
+export const OFF_AIRPORT_M = 2000;
 const _M_PER_DEG = 111320;
 const _surfaces = new Map();     // icao → { lat0, lon0, cl, runways: [...], cells: Map<'i,j', seg[]> } | null
 
@@ -99,7 +103,8 @@ function _segDist(px, py, ax, ay, bx, by) {
 }
 
 /**
- * pavementAt(icaos, lat, lon) → null (none of the airports has runway data — unknown), or
+ * pavementAt(icaos, lat, lon) → null (unknown: none of the airports has runway data, or the point is more than
+ *   OFF_AIRPORT_M from all of their pavement), or
  *   { surface: 'runway' | 'taxiway' | null, ref, offM }
  * icaos: the airports to look at (the mission's departure and arrival). surface: what the point is on — a runway
  * first, then a taxiway; null: off the paved surface. ref: that runway's ("10/28") or taxiway's ("E") name, or off it
@@ -126,5 +131,5 @@ export function pavementAt(icaos, lat, lon) {
           if (!best || offM < best.offM) best = { surface: offM === 0 ? 'taxiway' : null, ref: g.ref, offM };
         }
   }
-  return best;
+  return best && best.offM <= OFF_AIRPORT_M ? best : null;
 }

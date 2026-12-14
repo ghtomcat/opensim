@@ -66,6 +66,8 @@ export const S = {
   wow:      false,                // weight on wheels (squat switch)
   touchdownVS: 0,                 // VS at last touchdown (fpm, negative)
   crashed:  false,                // bounds exceeded — physics frozen
+  damage:   [],                   // the contact rules' damage events (core/crash.js) — { rule, reason, time }; effects to come
+  pavementOffM: null,             // m off the paved surface on the wheels (core/ground-ref.js pavementAt); null in the air / no data
 
   /* ── ILS ── */
   ilsLoc:   1.2,  ilsLocT: 1.2,  // deviation dots

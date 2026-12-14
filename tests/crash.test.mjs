@@ -1,8 +1,9 @@
 /**
  * The contact rules (core/crash.js contactCheck), in their order: a hard landing (touchdown below −800 ft/min), a
- * gear-up landing (touchdown with a retractable gear not down and locked), an overspeed (the sourced VNE or VMO × 1.15,
+ * gear-up landing (touchdown with a retractable gear not down and locked), a runway excursion (off the paved surface on
+ * the wheels: leaving it at 15 kt or more damage, above 60 kt a crash), an overspeed (the sourced VNE or VMO × 1.15,
  * or MMO + 0.07; no sourced limit, no overspeed), flight into terrain (only where the terrain is more than 100 ft above
- * the field) — all four crashes. Real limits: the C172's VNE, the A220's VMO schedule and MMO.
+ * the field). Real limits: the C172's VNE, the A220's VMO schedule and MMO.
  *
  * Run:  node --test tests/crash.test.mjs
  */
@@ -11,7 +12,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { contactCheck, CONTACT_RULES, CRASH_VS_FPM, CRASH_OVERSPD, CRASH_OVERMACH } from '../core/crash.js';
+import { contactCheck, CONTACT_RULES, CRASH_VS_FPM, CRASH_OVERSPD, CRASH_OVERMACH,
+         EXCURSION_DAMAGE_KT, EXCURSION_CRASH_KT, EXCURSION_MARGIN_M } from '../core/crash.js';
 import { iasOfMach } from '../core/airdata.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,9 +24,10 @@ const flying = { wow: false, vs: 0, spd: 100, alt: 3000, terrainFt: null, fieldE
 // The first crash — what core/physics.js acts on
 const crash = (ac, after, before = inAir) => contactCheck(ac, before, after).find(e => e.severity === 'crash') ?? null;
 
-test('the rules: hard landing, overspeed, terrain — in that order, all crashes', () => {
+test('the rules in their order — the excursion\'s severity by the speed, the others crashes', () => {
   assert.deepEqual(CONTACT_RULES.map(r => [r.rule, r.severity]),
-                   [['hard-landing', 'crash'], ['gear-up-landing', 'crash'], ['overspeed', 'crash'], ['terrain', 'crash']]);
+                   [['hard-landing', 'crash'], ['gear-up-landing', 'crash'], ['runway-excursion', null],
+                    ['overspeed', 'crash'], ['terrain', 'crash']]);
   assert.deepEqual(contactCheck(c172, inAir, flying), []);   // nothing happened: no events
 });
 
@@ -45,6 +48,33 @@ test('gear-up landing: touching down with the gear up or still travelling crashe
   assert.equal(crash(a220, touch, { wow: true, gearAnim: 0 }), null);                   // already on the wheels: no touchdown
   assert.equal(crash(a220, { ...touch, wow: false }, { wow: false, gearAnim: 0 }), null);   // still in the air
   assert.equal(crash(c172, touch, { wow: false, gearAnim: 0 }), null);                  // a fixed gear is always down
+});
+
+test('runway excursion: leaving the pavement at 15 kt or more is damage — once, on the tick it leaves', () => {
+  assert.deepEqual([EXCURSION_DAMAGE_KT, EXCURSION_CRASH_KT, EXCURSION_MARGIN_M], [15, 60, 5]);
+  const rolling = { ...flying, wow: true, alt: 1416 }, onIt = { wow: true, gearAnim: 1, offM: 0 };
+  assert.deepEqual(contactCheck(a220, onIt, { ...rolling, gs: 21, offM: 7 }),
+                   [{ rule: 'runway-excursion', severity: 'damage', reason: 'RUNWAY EXCURSION  21 kt  (7 m off the pavement)',
+                      log: 'RUNWAY EXCURSION 21 kt (7 m off the pavement)' }]);
+  assert.deepEqual(contactCheck(a220, { ...onIt, offM: 7 }, { ...rolling, gs: 21, offM: 12 }), []);   // already off: no new event
+  assert.deepEqual(contactCheck(a220, onIt, { ...rolling, gs: 10, offM: 20 }), []);                  // below 15 kt: nothing
+  assert.deepEqual(contactCheck(a220, onIt, { ...rolling, gs: 40, offM: 4 }), []);                   // within the 5 m margin
+  assert.deepEqual(contactCheck(a220, onIt, { ...rolling, gs: 40, offM: null }), []);                // no runway data: unknown
+});
+
+test('runway excursion: off the pavement above 60 kt is a crash — leaving it, or speeding up once off it', () => {
+  const rolling = { ...flying, wow: true, alt: 1416 };
+  assert.equal(crash(a220, { ...rolling, gs: 99, offM: 30 }, { wow: true, gearAnim: 1, offM: 0 }).reason,
+               'RUNWAY EXCURSION  99 kt  (30 m off the pavement)');
+  assert.equal(crash(a220, { ...rolling, gs: 61, offM: 300 }, { wow: true, gearAnim: 1, offM: 290 }).rule, 'runway-excursion');
+  assert.equal(crash(a220, { ...rolling, gs: 60, offM: 30 }, { wow: true, gearAnim: 1, offM: 0 }), null);   // 60 kt: damage
+});
+
+test('runway excursion: a touchdown off the pavement — short of the runway — by the speed; in the air never', () => {
+  const touch = { ...flying, wow: true, vs: -300, alt: 1416, offM: 200 };
+  assert.equal(crash(a220, { ...touch, gs: 130 }, { wow: false, gearAnim: 1, offM: null }).rule, 'runway-excursion');
+  assert.equal(contactCheck(a220, { wow: false, gearAnim: 1, offM: null }, { ...touch, gs: 40 })[0].severity, 'damage');
+  assert.deepEqual(contactCheck(a220, inAir, { ...flying, gs: 130, offM: 200 }), []);
 });
 
 test('overspeed on a propeller aircraft: VNE × 1.15 — the C172 at 163 kt', () => {

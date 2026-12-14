@@ -18,7 +18,7 @@ import { coolantStep } from './cooling.js';
 import { gearAnimStep } from './gear.js';
 import { spoilersAuto } from './flaps.js';
 import { reverserAuto } from './thrust.js';
-import { fieldElevation } from './ground-ref.js';
+import { fieldElevation, pavementAt } from './ground-ref.js';
 import { ilsStep } from './ils.js';
 import { vacateCheck } from './taxi.js';
 import { flightModelStep, deadReckon } from './flightmodel.js';
@@ -73,9 +73,18 @@ export function tickPhysics(dt) {
   /* ── The position (core/flightmodel.js) — the flight path, the wind in the air ── */
   const pos = deadReckon(S, { alt: newAlt, spd: newSpd, hdg: m.hdg, beta: m.beta, gs: m.gs, wind, dt });
 
-  /* ── The contact rules (core/crash.js): a hard landing, a gear-up landing, an overspeed, terrain — the first crash ends the flight ── */
-  const _contact = contactCheck(ac, { wow: S.wow, gearAnim: S.gearAnim },
-                                { wow: newWow, vs, spd: newSpd, alt: newAlt, terrainFt: S.terrainElevFt, fieldElev: _grdElev });
+  /* ── The paved surface (core/ground-ref.js) — on the wheels, m off it (null: in the air, or no runway data) ── */
+  const _offM = newWow ? (pavementAt([S.mission?.departure?.icao, S.mission?.arrival?.icao], pos.lat, pos.lon)?.offM ?? null) : null;
+
+  /* ── The contact rules (core/crash.js): a hard landing, a gear-up landing, a runway excursion, an overspeed, terrain —
+     the first crash ends the flight; damage is logged (S.damage — its effects to come) ── */
+  const _contact = contactCheck(ac, { wow: S.wow, gearAnim: S.gearAnim, offM: S.pavementOffM ?? null },
+                                { wow: newWow, vs, spd: newSpd, gs: pos.gs, alt: newAlt, terrainFt: S.terrainElevFt,
+                                  fieldElev: _grdElev, offM: _offM });
+  for (const d of _contact.filter(e => e.severity === 'damage')) {
+    setState({ damage: [...(S.damage ?? []), { rule: d.rule, reason: d.reason, time: S.time }] });
+    bbEvent({ type: 'damage', rule: d.rule, reason: d.log });
+  }
   const _crash = _contact.find(e => e.severity === 'crash');
   if (_crash) {
     setState({ crashed: true, crashReason: _crash.reason, spdT: 0 });
@@ -104,7 +113,7 @@ export function tickPhysics(dt) {
              flapPos: m.flapPos,                                         // smoothed flap position — visual reads this so flaps & aero move together
              vs, ilsLoc: _ilsNow.loc, ilsGs: _ilsNow.gs, locCaptured: locCap, gsCaptured: gsCap, fma, lat: pbLat, lon: pbLon,
              prevAlt: S.alt, time: S.time + dt,
-             wow: newWow, touchdownVS: m.touchdownVS,
+             wow: newWow, touchdownVS: m.touchdownVS, pavementOffM: _offM,
              groundRollT: newWow ? (S.groundRollT ?? 0) + dt : 0,   // seconds since touchdown → brake/spoiler/reverser ramp
              autobrakeActive: m.abEngaged,                          // DECEL — panel/ECAM annunciation
              ...(S.braking && newWow && ac.autobrake && (S.autobrake ?? 'OFF') !== 'OFF' ? { autobrake: 'OFF' } : {}),  // manual braking disarms autobrake
