@@ -95,6 +95,10 @@ const envelope = object(
     cruiseMach: num, cruiseMachSource: str },
   { doc: { maxAlt: num } },   // the service ceiling — a fact, nothing enforces it
 );
+/* The contact limits (core/crash.js): tailStrikeDeg — the pitch on the wheels at which the tail touches, main gear
+   compressed (one value per type, as the manuals give it); tailStrikeSource names the document or the measurement. No
+   value: no tail-strike check. */
+const contactLimits = object({ tailStrikeDeg: num, tailStrikeSource: str });
 const flapSetting = object({ label: str, deg: num, dCL_0: num, dCD_0: num, dCL_max: num }, { doc: { source: str } });
 const thrustProfile = object({ label: str, lever: num }, { required: ['label', 'lever'] });   // a detent: the lever's position 0 … 1
 
@@ -178,7 +182,7 @@ export const aircraft = object(
     panelStyle: oneOf('luftwaffe', 'soviet', 'soviet-1956', 'usn', 'wood'),   // panel 'analog': the look, language and units of display/analog_panel.js
     analogPanel,                                                // panel 'analog': the instruments, in groups and in order
     engine, apu, sound: object({ engineType: oneOf(...valuesOf(ENGINE)) }), ignitionTime: num, staging: oneOf('hot'),
-    envelope, performance, handling: object({ rollRate: num, pitchRate: num, maxBank: num, maxPitch: num, rudderMaxDeg: num, rudderLimitKt: num, pedalSteerDeg: num,
+    envelope, contactLimits, performance, handling: object({ rollRate: num, pitchRate: num, maxBank: num, maxPitch: num, rudderMaxDeg: num, rudderLimitKt: num, pedalSteerDeg: num,
       tac: object({ thresholdFrac: num, minKt: num, lagS: num }) }),
     inertia: object({ Izz: num }),                   // kg·m² — overrides core/yaw.js's estimate from mass, span and length
     flaps: arrayOf(flapSetting), thrustProfiles: arrayOf(thrustProfile), approachSpeed: num,
@@ -244,6 +248,10 @@ export const aircraft = object(
         if (!vals.length || !vals.every(x => x > 0)) errs.push(`envelope.${k} must be > 0`);
       }
       if (a.envelope?.vne !== undefined && a.envelope?.vmo !== undefined) errs.push('envelope: vne (a propeller aircraft) or vmo / mmo (a jet), not both');
+      if (a.contactLimits?.tailStrikeDeg !== undefined) {
+        if (!a.contactLimits.tailStrikeSource) errs.push('contactLimits.tailStrikeDeg: needs contactLimits.tailStrikeSource');
+        if (!(a.contactLimits.tailStrikeDeg > 0)) errs.push('contactLimits.tailStrikeDeg must be > 0');
+      }
       const turbofan = a.engine?.type === 'turbofan';
       /* every winged aircraft declares its engines (rockets and robots have their own models) */
       if (a.vehicleType === undefined && !a.engine) errs.push('an aircraft needs an engine block');

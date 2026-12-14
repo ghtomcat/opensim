@@ -695,6 +695,10 @@
       "0": 140
     }
   },
+  "contactLimits": {
+    "tailStrikeDeg": 8.8,
+    "tailStrikeSource": "Measured (Markus, 2026-12-14) on the Boeing 777-300ER airport-planning DWG side view @ 1:500.7 (drawing-mm × 500.7 = real-mm): the main gear's aft axle 77.164 → 38,636 mm from the nose tip; the tail skid's lowest point 128.589 → 64,385 mm, 8.743 → 4,378 mm above the ground; the door sills 9.885 → 4,949 mm (door 1) and 10.734 → 5,375 mm (door 5) — a nominal loading, 0.46° nose-down at rest. Geometric angle about the aft axle's contact point atan(4,378 / 25,748) = 9.65°, as an attitude 9.19°. Heavy, struts compressed (both sills at the ACAP minimum, Boeing D6-58329-2 Rev G §2.3.2: B 4.80 m, J 5.19 m — sources/boeing-acap-777-200lr-300er-f-rev-g.pdf): the skid 188 mm lower, 0.42° nose-down → 8.82°, taken as 8.8°. Check: the 777-300 (the same fuselage, without the semi-levered gear) strikes at 8.9° — ATSB AO-2016-131 (9V-SYG, Melbourne 2016), seen in its summary only (the ATSB site refused the download). The -300ER's semi-levered gear adds margin at rotation (unofficially 10.0°, not used)."
+  },
   "situations": [
     {
       "label": "GROUND",

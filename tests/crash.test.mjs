@@ -1,9 +1,10 @@
 /**
  * The contact rules (core/crash.js contactCheck), in their order: a hard landing (touchdown below −800 ft/min), a
- * gear-up landing (touchdown with a retractable gear not down and locked), a runway excursion (off the paved surface on
+ * gear-up landing (touchdown with a retractable gear not down and locked), a tail strike (the pitch on the wheels above
+ * the type's contactLimits.tailStrikeDeg — damage), a runway excursion (off the paved surface on
  * the wheels: leaving it at 15 kt or more damage, above 60 kt a crash), an overspeed (the sourced VNE or VMO × 1.15,
  * or MMO + 0.07; no sourced limit, no overspeed), flight into terrain (only where the terrain is more than 100 ft above
- * the field). Real limits: the C172's VNE, the A220's VMO schedule and MMO.
+ * the field). Real limits: the C172's VNE, the A220's VMO schedule and MMO, the 777-300ER's tail-strike attitude.
  *
  * Run:  node --test tests/crash.test.mjs
  */
@@ -18,15 +19,15 @@ import { iasOfMach } from '../core/airdata.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const load = (id) => JSON.parse(readFileSync(join(here, '..', 'aircraft', `${id}.json`), 'utf8'));
-const c172 = load('c172'), a220 = load('a220');
+const c172 = load('c172'), a220 = load('a220'), b777 = load('b777-300er');
 const inAir = { wow: false, gearAnim: 1 };
 const flying = { wow: false, vs: 0, spd: 100, alt: 3000, terrainFt: null, fieldElev: 1416 };
 // The first crash — what core/physics.js acts on
 const crash = (ac, after, before = inAir) => contactCheck(ac, before, after).find(e => e.severity === 'crash') ?? null;
 
-test('the rules in their order — the excursion\'s severity by the speed, the others crashes', () => {
+test('the rules in their order — the tail strike damage, the excursion\'s severity by the speed, the others crashes', () => {
   assert.deepEqual(CONTACT_RULES.map(r => [r.rule, r.severity]),
-                   [['hard-landing', 'crash'], ['gear-up-landing', 'crash'], ['runway-excursion', null],
+                   [['hard-landing', 'crash'], ['gear-up-landing', 'crash'], ['tail-strike', 'damage'], ['runway-excursion', null],
                     ['overspeed', 'crash'], ['terrain', 'crash']]);
   assert.deepEqual(contactCheck(c172, inAir, flying), []);   // nothing happened: no events
 });
@@ -48,6 +49,22 @@ test('gear-up landing: touching down with the gear up or still travelling crashe
   assert.equal(crash(a220, touch, { wow: true, gearAnim: 0 }), null);                   // already on the wheels: no touchdown
   assert.equal(crash(a220, { ...touch, wow: false }, { wow: false, gearAnim: 0 }), null);   // still in the air
   assert.equal(crash(c172, touch, { wow: false, gearAnim: 0 }), null);                  // a fixed gear is always down
+});
+
+test('tail strike: the 777-300ER on its wheels above 8.8° — damage, once, as it passes the limit', () => {
+  assert.equal(b777.contactLimits.tailStrikeDeg, 8.8);   // measured on its DWG (the 777-300: 8.9°, ATSB)
+  const roll = { ...flying, wow: true, alt: 22 }, below = { wow: true, gearAnim: 1, pitch: 8.7 };
+  assert.deepEqual(contactCheck(b777, below, { ...roll, pitch: 9.0 }),
+                   [{ rule: 'tail-strike', severity: 'damage', reason: 'TAIL STRIKE  9.00°  (limit 8.8°)', log: 'TAIL STRIKE 9.00° (limit 8.8°)' }]);
+  assert.deepEqual(contactCheck(b777, { ...below, pitch: 9.0 }, { ...roll, pitch: 9.5 }), []);   // already on the tail
+  assert.deepEqual(contactCheck(b777, below, { ...roll, pitch: 8.8 }), []);                     // at the limit: not yet
+  assert.deepEqual(contactCheck(b777, { ...below, pitch: 9.5 }, { ...flying, pitch: 10 }), []);  // lifted off: in the air
+});
+
+test('tail strike: a touchdown too nose-high; a type without a limit is not checked', () => {
+  const touch = { ...flying, wow: true, vs: -300, alt: 22, pitch: 9.6 };
+  assert.equal(contactCheck(b777, { wow: false, gearAnim: 1, pitch: 9.6 }, touch)[0].rule, 'tail-strike');
+  assert.deepEqual(contactCheck(a220, { wow: false, gearAnim: 1, pitch: 14 }, { ...touch, pitch: 14 }), []);
 });
 
 test('runway excursion: leaving the pavement at 15 kt or more is damage — once, on the tick it leaves', () => {

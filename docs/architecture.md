@@ -885,6 +885,7 @@ the autopilot.
 |---|---|
 | Hard landing | vertical speed below −800 fpm at the moment of touchdown |
 | Gear-up landing | touchdown with a retractable gear not down and locked (`gearAnim` < 1 — up, or still travelling); a fixed gear never |
+| Tail strike | on the wheels, the pitch above the type's `contactLimits.tailStrikeDeg` (main gear compressed, one value per type, with its source) — **damage**, once; a type without a value isn't checked (the 777-300ER: 8.8°) |
 | Runway excursion | on the wheels, more than 5 m off the paved surface (`pavementAt()`, `core/ground-ref.js`): above 60 kt over the ground a **crash**; leaving it (or touching down off it) at 15 kt or more **damage**, once. Unknown more than 2 km from the airport's pavement (an off-airport landing) or without runway data — no check |
 | Overspeed | above the sourced limit: `envelope.vne` (a propeller aircraft) or `vmo` at the altitude (a jet — one value or a schedule by altitude, `vmoAt()` in `core/limits.js`) × 1.15, or Mach above `envelope.mmo` + 0.07; an aircraft without a sourced limit has no overspeed crash (`maxSpd` is no limit) |
 | Terrain | below `S.terrainElevFt` (where that is > field + 100 ft) |
@@ -897,7 +898,7 @@ inputs (the paved surface, `S.pavementOffM`), appends each damage event to `S.da
 black box, and acts on the first crash: it sets `S.crashed` (physics stops) and
 `crashReason`, stops the engines and logs to the black box. Damage has no effect on the
 flight yet. A new contact case is one more entry in the list. `checkCrash()` in `index.html`
-shows the screen. The contacts not covered yet (tail / nacelle / wingtip strikes) and the plan
+shows the screen. The contacts not covered yet (nacelle / wingtip strikes) and the plan
 for them — rules returning events with a severity, limits as data, damage the ground roll
 reads — are in `issues.md` → *Contact without consequence*.
 

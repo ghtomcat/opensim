@@ -3,11 +3,11 @@
    The contact rules — a list, decided once per tick from the state before and after it.
    Each rule returns an event or nothing; each event has a severity: 'crash' (the flight
    ends) or 'damage' (it goes on — logged; its effects to come). Today's rules, in order: a
-   hard landing, a gear-up landing, a runway excursion (by the speed: damage or a crash), an
-   overspeed, flight into terrain. Pure: core/physics.js applies the result (a crash: the
-   crash state, the engines off, the black-box event; damage: S.damage and the black box).
-   The plan for the cases still to come (tail / nacelle / wingtip strike): issues.md →
-   *Contact without consequence*.
+   hard landing, a gear-up landing, a tail strike (damage), a runway excursion (by the speed:
+   damage or a crash), an overspeed, flight into terrain. Pure: core/physics.js applies the
+   result (a crash: the crash state, the engines off, the black-box event; damage: S.damage
+   and the black box). The plan for the cases still to come (nacelle / wingtip strike):
+   issues.md → *Contact without consequence*.
    ═══════════════════════════════════════════════════════════════ */
 
 import { vmoAt } from './limits.js';
@@ -27,10 +27,10 @@ export const EXCURSION_MARGIN_M  = 5;    // off by more than this — the OSM ta
 /**
  * The rules, in their order. check(ac, before, after) → null, or { reason } — the crash screen's text —
  * and { log } — the black box's; a rule without a fixed severity names it in the result ({ severity }).
- *   before: { wow, gearAnim, offM } — weight on wheels before this tick; the gear's travel (0 up … 1 down and locked);
- *           offM: m off the paved surface (null: in the air, or no runway data)
- *   after:  { wow, vs, spd, gs, alt, terrainFt, fieldElev, offM } — vs ft/min; spd kt IAS; gs kt over the ground;
- *           alt, terrainFt, fieldElev ft; offM as before
+ *   before: { wow, gearAnim, pitch, offM } — weight on wheels before this tick; the gear's travel (0 up … 1 down and
+ *           locked); pitch °; offM: m off the paved surface (null: in the air, or no runway data)
+ *   after:  { wow, vs, spd, gs, alt, pitch, terrainFt, fieldElev, offM } — vs ft/min; spd kt IAS; gs kt over the ground;
+ *           alt, terrainFt, fieldElev ft; pitch, offM as before
  */
 export const CONTACT_RULES = [
   {
@@ -51,6 +51,19 @@ export const CONTACT_RULES = [
       if (pos >= 1) return null;
       const why = pos <= 0 ? 'GEAR UP' : `GEAR NOT LOCKED  (${Math.round(pos * 100)} % down)`;
       return { reason: `GEAR-UP LANDING  ${why}`, log: `GEAR-UP LANDING ${why.replace(/\s+/g, ' ')}` };
+    },
+  },
+  {
+    rule: 'tail-strike', severity: 'damage',
+    // On the wheels, the pitch above the type's tail-strike attitude (contactLimits.tailStrikeDeg — main gear
+    // compressed, one value per type as the manuals give it): a rotation too far, or a touchdown too nose-high. Once,
+    // on the tick it passes the limit. No value for the type: no check.
+    check: (ac, before, { wow, pitch }) => {
+      const lim = ac.contactLimits?.tailStrikeDeg;
+      if (lim == null || !wow || !(pitch > lim)) return null;
+      if (before.wow && before.pitch > lim) return null;   // already on the tail
+      const why = `${pitch.toFixed(2)}°  (limit ${lim}°)`;   // two decimals: it fires just past the limit
+      return { reason: `TAIL STRIKE  ${why}`, log: `TAIL STRIKE ${why.replace(/\s+/g, ' ')}` };
     },
   },
   {

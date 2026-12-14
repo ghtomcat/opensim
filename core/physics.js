@@ -76,10 +76,10 @@ export function tickPhysics(dt) {
   /* ── The paved surface (core/ground-ref.js) — on the wheels, m off it (null: in the air, or no runway data) ── */
   const _offM = newWow ? (pavementAt([S.mission?.departure?.icao, S.mission?.arrival?.icao], pos.lat, pos.lon)?.offM ?? null) : null;
 
-  /* ── The contact rules (core/crash.js): a hard landing, a gear-up landing, a runway excursion, an overspeed, terrain —
+  /* ── The contact rules (core/crash.js): a hard landing, a gear-up landing, a tail strike, a runway excursion, an overspeed, terrain —
      the first crash ends the flight; damage is logged (S.damage — its effects to come) ── */
-  const _contact = contactCheck(ac, { wow: S.wow, gearAnim: S.gearAnim, offM: S.pavementOffM ?? null },
-                                { wow: newWow, vs, spd: newSpd, gs: pos.gs, alt: newAlt, terrainFt: S.terrainElevFt,
+  const _contact = contactCheck(ac, { wow: S.wow, gearAnim: S.gearAnim, pitch: S.pitch, offM: S.pavementOffM ?? null },
+                                { wow: newWow, vs, spd: newSpd, gs: pos.gs, alt: newAlt, pitch: m.pitch, terrainFt: S.terrainElevFt,
                                   fieldElev: _grdElev, offM: _offM });
   for (const d of _contact.filter(e => e.severity === 'damage')) {
     setState({ damage: [...(S.damage ?? []), { rule: d.rule, reason: d.reason, time: S.time }] });
