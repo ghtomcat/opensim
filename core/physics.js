@@ -13,7 +13,7 @@ import { pushbackStep } from './pushback.js';
 import { fmaFor } from './fma.js';
 import { random } from './random.js';
 import { windNow } from './wind.js';
-import { crashCheck } from './crash.js';
+import { contactCheck } from './crash.js';
 import { coolantStep } from './cooling.js';
 import { gearAnimStep } from './gear.js';
 import { spoilersAuto } from './flaps.js';
@@ -73,9 +73,10 @@ export function tickPhysics(dt) {
   /* ── The position (core/flightmodel.js) — the flight path, the wind in the air ── */
   const pos = deadReckon(S, { alt: newAlt, spd: newSpd, hdg: m.hdg, beta: m.beta, gs: m.gs, wind, dt });
 
-  /* ── Crash detection (core/crash.js): a hard landing, an overspeed, terrain ── */
-  const _crash = crashCheck(ac, { wasWow: S.wow, wow: newWow, vs, spd: newSpd, alt: newAlt,
-                                  terrainFt: S.terrainElevFt, fieldElev: _grdElev });
+  /* ── The contact rules (core/crash.js): a hard landing, an overspeed, terrain — the first crash ends the flight ── */
+  const _contact = contactCheck(ac, { wow: S.wow },
+                                { wow: newWow, vs, spd: newSpd, alt: newAlt, terrainFt: S.terrainElevFt, fieldElev: _grdElev });
+  const _crash = _contact.find(e => e.severity === 'crash');
   if (_crash) {
     setState({ crashed: true, crashReason: _crash.reason, spdT: 0 });
     setEngineFactor('crash', 0);
