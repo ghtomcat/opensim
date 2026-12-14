@@ -1,21 +1,17 @@
 /* ═══════════════════════════════════════════════════════════════
    OpenSim — core/physics.js
-   Flight model. Reads aircraft envelope from S.aircraft.
-   Writes back to S via setState(). Called each frame by loop.js.
+   One tick of a winged aircraft, in order: where it is (the ground, the ILS, the runway
+   it left), the flight model (core/flightmodel.js — with the autopilot), what follows
+   from the new state (the FMA, turbulence, the position, the crash rules, the systems,
+   the pushback), and one setState() with all of it. Called each frame by loop.js.
    ═══════════════════════════════════════════════════════════════ */
 
 import { S, setState } from './state.js';
 import { bbEvent } from './blackbox.js';
-import { setEngineFactor, engineAvailable, throttle as setThrottle } from './engine.js';
+import { setEngineFactor, throttle as setThrottle } from './engine.js';
 import { pushbackStep } from './pushback.js';
 import { fmaFor } from './fma.js';
-import { machOf, densityRatio } from './airdata.js';
-import { maxThrustN, ratedThrustN, engineSpec } from './engine-thrust.js';
-import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRates } from './forces.js';
-import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
-import { yawModel, yawStep, windmillDrag, groundYawStep, pedalYawRate, tacRudder } from './yaw.js';
-import { onMissionReset } from './lifecycle.js';
 import { windNow } from './wind.js';
 import { crashCheck } from './crash.js';
 import { coolantStep } from './cooling.js';
@@ -25,12 +21,9 @@ import { reverserAuto } from './thrust.js';
 import { fieldElevation } from './ground-ref.js';
 import { ilsStep } from './ils.js';
 import { vacateCheck } from './taxi.js';
-import { autopilotStep } from './autopilot.js';
-
+import { flightModelStep, deadReckon } from './flightmodel.js';
 
 const DEG = Math.PI / 180;
-
-let _flapActual    = null;     // smoothed flap position (the AERO ramps to the selected stage over ~9 s/stage)
 
 export function tickPhysics(dt) {
   const ac = S.aircraft;
@@ -44,332 +37,29 @@ export function tickPhysics(dt) {
      IDLE detent within 0.05. Used for auto-brake / reverser / speedbrake. */
   const _idleThr = (S.lever ?? 0) < ((ac.engine?.type === 'turbofan') ? 0.05 : 0.005);
 
-  let newAlt, newSpd, newHdg, newPitch, newRoll, vs;
-  let newRollRateVal = S.rollRate ?? 0, newPitchRateVal = S.pitchRate ?? 0;   // deg/s — the attitude's angular rates (the full model sets them; stored below)
-  let newBeta = 0, newYawDev = 0, newLatAccel = 0, newTacRudder = 0;   // the yaw axis (core/yaw.js) — 0 without a measured tail; β 0 on the wheels
-  let newWow = S.wow ?? false;
-  let newTouchdownVS = S.touchdownVS ?? 0;
-  let _abEngaged = false;   // autobrake actively decelerating (set in the ground-roll branch) → panel/ECAM
-
-  /* ── Turbofan N1 ──────────────────────────────────────────────────────
-     Not here: core/thrust.js (tickThrust) computes the thrust command — the A/THR speed loop
-     or the lever — and core/engine.js (tickEngine) spools N1 toward it, both right before
-     this tick. The thrust below reads S.n1.
-     ────────────────────────────────────────────────────────────────────── */
+  /* The turbofans' N1 is not here: core/thrust.js (tickThrust) computes the thrust command — the A/THR speed loop or
+     the lever — and core/engine.js (tickEngine) spools N1 toward it, both right before this tick. */
 
   /* ── ILS (core/ils.js) — the LOC/GS deviations and capture, once for the AP coupling and the PFD needles ── */
   const _ilsNow = ilsStep(S);
-  const locCap = _ilsNow.locCap, gsCap = _ilsNow.gsCap, _locTgtHdg = _ilsNow.locTgtHdg, _gsAlt = _ilsNow.gsAlt;
+  const locCap = _ilsNow.locCap, gsCap = _ilsNow.gsCap;
 
   /* ── Vacate detection (core/taxi.js) — off the landing runway at taxi speed: the taxi-in trigger ── */
   const _vacate = vacateCheck(S);
   if (_vacate) setState(_vacate);
 
-  /* ── Wind ── (up here: the ground roll reads its component along the nose — the airspeed standing still) */
-  const wx = windNow();                       // core/wind.js
+  /* ── Wind (core/wind.js) — the air's motion, m/s north and east (it blows FROM wx.dir) ── */
+  const wx = windNow();
   const windSpd_ms  = wx.spd * 0.5144;
   const windDir_rad = wx.dir * DEG;
-  // Wind FROM → air moves in opposite direction
-  const windN_ms = windSpd_ms * Math.cos(windDir_rad + Math.PI);
-  const windE_ms = windSpd_ms * Math.sin(windDir_rad + Math.PI);
+  const wind = { N: windSpd_ms * Math.cos(windDir_rad + Math.PI), E: windSpd_ms * Math.sin(windDir_rad + Math.PI) };
 
-  let newGs = null;   // kt over the ground — the ground roll's own state (S.gs); null in the air until dead reckoning
-
-  {
-    /* ── Shared setup ── */
-    const perf = ac.performance ?? {};
-
-    /* Ground elevation — nearer airport (see _grdElev up top); NOT always the departure */
-    const groundFt = _grdElev;
-    const onGround = S.alt <= groundFt + 0.5;
-
-    /* The day's density (core/airdata.js: the weather's temperature and QNH; ISA without weather) — the IAS → TAS
-       conversion (a hot day runs a longer takeoff for the same IAS) and the engines' thrust */
-    const alt_m  = S.alt * 0.3048;
-    const rho    = 1.225 * densityRatio(S.alt);
-
-    /* Airspeed and dynamic pressure */
-    const spd_ms = Math.max(1, S.spd) * 0.5144;                          // IAS (m/s) — what the wing & gauge feel
-    const tas_ms = spd_ms / Math.sqrt(Math.max(0.05, rho / 1.225));      // true airspeed (faster than IAS up high)
-    const q      = 0.5 * 1.225 * spd_ms * spd_ms;                        // dynamic pressure from IAS (sea-level ρ)
-
-    /* Throttle — turbofan uses N1-derived fraction; the others their power lever: thrust = lever × power, linear
-       (Markus, 2026-11-13) — the real curve comes with the supercharger (manifold pressure × rpm). */
-    const isTurbofan = ac.engine?.type === 'turbofan';
-    const throttle   = isTurbofan
-      ? Math.pow(Math.max(0, (S.n1 ?? 0) / 100), 1.8)   // N1^1.8 → 22% N1 ≈ 5% T_max
-      : Math.min(1, Math.max(0, S.lever ?? 0));
-
-    /* Thrust, summed over the engines — the mean of each running engine's share:
-       turbofan (N1/100)^1.8 — its power acts through N1 (core/engine.js caps N1 by the power
-       available), so a failed engine gives nothing once its fan has run down; props the
-       engine's power (× the lever below). The mean is taken as e₀ + Σ(eᵢ − e₀)/n, so identical
-       engines give exactly the one-engine value. */
-    const _engs  = S.engines?.length ? S.engines : [{ state: S.engineState, n1: S.n1 ?? 0, power: S.enginePower ?? 1 }];
-    const _share = (e) => e.state !== 'running' || (isTurbofan && e.factors && engineAvailable(e) <= 0) ? 0   // a flamed-out fan only windmills
-                        : isTurbofan ? Math.pow(Math.max(0, e.n1 / 100), 1.8)
-                        : (e.power ?? 1);
-    const _s0    = _share(_engs[0]);
-    let engShare = _s0;
-    for (let k = 1; k < _engs.length; k++) engShare += (_share(_engs[k]) - _s0) / _engs.length;
-
-    /* The yaw axis — only with a measured vertical tail (core/yaw.js): each engine's thrust and
-       whether it is dead (windmilling) give the thrust moment. */
-    const yawM     = yawModel(ac);
-    const _engDead = yawM ? _engs.map(e => _share(e) === 0) : null;
-    const _engThrust = () => { const k = T_avail / _engs.length; return _engs.map(e => _share(e) * k); };
-
-
-    /* Aircraft constants */
-    const mass     = perf.mass      ?? 1157;
-    const T_max    = perf.thrustMax ?? 1800;
-    /* The thrust available at full lever, all engines: a turbofan's from core/engine-thrust.js (its engine file — the
-       sourced model with the lapse with speed and the flat rating — or the generic thrustMax × ρ/ρ₀); the
-       others thrustMax × ρ/ρ₀. T_rated: the static sea-level rating, all engines (the TAC's scale). */
-    const _nEng    = S.engines?.length || ac.engine?.count || 1;   // the engines, also before S.engines is built
-    const T_avail  = isTurbofan ? maxThrustN(ac, { altFt: S.alt, mach: machOf(S.spd, S.alt) }) * _nEng : T_max * (rho / 1.225);
-    const T_rated  = isTurbofan ? ratedThrustN(ac) * _nEng : T_max;
-    const Vr       = takeoffVr(ac) ?? 55;       // the rotation gate: VR from core/takeoff-perf.js (the aircraft's own lift)
-
-    /* TAC (core/yaw.js tacRudder): the rudder that cancels a thrust asymmetry, lagged — added to
-       the pedals and the trim wherever the rudder acts below. */
-    if (yawM?.tac) {
-      const tgt = tacRudder(yawM, { thrust: _engThrust(), rated: T_rated / _nEng, q, ias: S.spd,
-                                    reverser: !!S.thrustReverser, off: !!S.tacOff });
-      const cur = S.tacRudder ?? 0;
-      newTacRudder = cur + (tgt - cur) * Math.min(1, dt / (yawM.tac.lagS ?? 1));
-      if (Math.abs(newTacRudder) < 1e-6 && tgt === 0) newTacRudder = 0;
-    }
-    const _rudderAll = () => (S.rudder ?? 0) + (S.rudderTrim ?? 0) + newTacRudder;
-
-    /* ── Flap actuator ── S.flaps is a discrete selected stage; the AERO must RAMP to it over a
-       few seconds, not snap, or each selection steps the drag/lift and punches the VS (≈−3000 fpm)
-       before the AP recovers. Interpolate the flap coefficients toward the target stage. */
-    const _flapsCmd = S.flaps ?? 0;
-    if (_flapActual == null) _flapActual = _flapsCmd;
-    const _flapRate = dt / 9;                                    // ~9 s of travel per stage — slow enough that the lift balloon stays small
-    _flapActual += Math.max(-_flapRate, Math.min(_flapRate, _flapsCmd - _flapActual));
-    const _flapC = flapCoeffs(ac, _flapActual);                 // core/forces.js
-    const _dCL0f = _flapC.dCL_0;
-
-    /* ── Angular inertia — roll and pitch rates have momentum ── */
-    const maxRollRate  = ac.handling?.rollRate  ?? 30;   // deg/s
-
-    /* The autopilot (core/autopilot.js) — engaged in flight it commands the bank and the pitch; null = the stick's */
-    const _ap = autopilotStep(ac, S, { dt, onGround, tasMs: tas_ms, q, dCL0: _dCL0f,
-                                       ils: { locCap, gsCap, locTgtHdg: _locTgtHdg, gsAlt: _gsAlt } });
-    if (_ap.patch) setState(_ap.patch);                          // the V/S mode's altitude capture
-    const apBank = _ap.bank, apPitch = _ap.pitch;
-
-    /* On ground: snap back to level; in flight: fight inertia (AP overrides the stick). On the wheels the nose gear holds
-       the ground attitude (0° — the sim's for every aircraft): below VR the nose stays down, above it the pilot can only
-       rotate up about the main gear — pushing forward keeps the nose on the runway (until 2026-12-13 it went to −19°
-       with the wheels still rolling, and the 777 flew off at −10° on its flap lift) */
-    const rollTarget  = onGround ? 0 : (apBank ?? S.rollT);
-    const pitchTarget = onGround ? (S.spd < Vr ? 0 : Math.max(0, apPitch ?? S.pitchT)) : (apPitch ?? S.pitchT);
-    const maxBank     = ac.handling?.maxBank  ?? 60;
-    const maxPitch    = ac.handling?.maxPitch ?? 30;
-
-    /* PD controller — proportional (attitude error) + derivative (damps oscillation)
-       Without the D term the rate overshoots and the aircraft jitters.            */
-    const curRollRate  = S.rollRate  ?? 0;
-    const curPitchRate = S.pitchRate ?? 0;
-    const desiredRollRate  = Math.max(-maxRollRate,  Math.min(maxRollRate,
-      4.0 * (rollTarget  - S.roll)  - 0.7 * curRollRate));
-
-    const tauRoll  = onGround ? 0.05 : 0.18;
-    newRollRateVal  = curRollRate  + ((desiredRollRate  - curRollRate)  / tauRoll)  * dt;
-
-    newRoll  = Math.max(-maxBank,  Math.min(maxBank,  S.roll  + newRollRateVal  * dt));
-    const _ps = pitchStep(ac, { pitch: S.pitch, rate: curPitchRate, target: pitchTarget, onGround, dt });   // core/forces.js
-    newPitch = _ps.pitch; newPitchRateVal = _ps.rate;
-    /* the nose gear: on the wheels no lower than the ground attitude — or than now, after a nose-low touchdown (the
-       target above brings it up, no step) */
-    if (onGround && newPitch < Math.min(0, S.pitch)) { newPitch = Math.min(0, S.pitch); newPitchRateVal = Math.max(0, newPitchRateVal); }
-
-    /* Deceleration onset — brakes/spoilers/reverser don't bite instantly on touchdown.
-       _grT accumulates seconds since weight-on-wheels (reset airborne), driving the ramps. */
-    const _grT    = S.wow ? (S.groundRollT ?? 0) : 0;
-    const _sbRamp = Math.min(1, _grT / 1.5);                            // spoilers deploy over ~1.5 s
-
-    /* Ground spoilers (speedBrake = 2, deployed on touchdown): dump lift to plant the jet on
-       its wheels + add drag to slow the roll-out. */
-    const _sb     = ac.spoilers ? (S.speedBrake ?? 0) : 0;              // no spoilers in the aircraft data: none
-
-    /* Aerodynamics (core/forces.js — the smoothed flaps, the gear, a dead propeller, the cooling flaps, the ground
-       effect, the ground spoilers). The angle of attack is the pitch above the flight path, α = θ − γ (γ from the
-       vertical speed and the true airspeed, as the flight-path equation below; 0 on the ground): nose-down in a
-       descent the wing still lifts */
-    const gammaNow = onGround ? 0 : Math.asin(Math.max(-0.5, Math.min(0.5, ((S.vs ?? 0) / 196.85) / tas_ms)));
-    const alpha = newPitch * DEG - gammaNow;
-    const _aero = aero(ac, { q, alphaRad: alpha, flap: _flapC, gear: S.gear, ePow: S.enginePower ?? 1.0, coolFlap: S.coolFlap ?? 1,
-                             hAboveGroundFt: S.alt - groundFt, spoiler: groundSpoiler(ac, _sb >= 2, _sbRamp) });
-    const CL       = _aero.CL, CL_max_e = _aero.CL_max_e;
-    const L     = _aero.L;
-    const D     = _aero.D + windmillDrag(yawM, q, _engDead);            // + a dead engine's windmilling drag (measured airframes)
-    /* The thrust reverser (auto-out on the ground above 60 kt): each running engine's N1 thrust turns from forward to
-       net reverse as the doors travel — × −netReverseFraction, which includes the core's exhaust (still pushing
-       forward: a fan reverser turns only the fan's flow). The engine catalogue's (core/engine-catalog.js — generic
-       until sourced). A failed engine gives nothing either way. Until 2026-12-13 the forward thrust stayed while a
-       reverse force of 30 % of all engines' rated thrust was taken off — on a rejected takeoff the net pushed forward. */
-    const _rev    = engineSpec(ac).reverser ?? { netReverseFraction: 0.30, maxN1: 78, deployS: 2.5 };
-    const _revR   = S.thrustReverser ? Math.min(1, Math.max(0, ((S.time ?? 0) - (S.reverserOnT ?? S.time ?? 0)) / (_rev.deployS || 1e-6))) : 0;
-    const _revK   = 1 - _revR * (1 + _rev.netReverseFraction);                // forward 1 → reverse −netReverseFraction
-    const T     = (isTurbofan ? engShare * T_avail                              // the engines' mean N1 share (above) × the thrust available
-                              : throttle * T_avail * engShare) * _revK;         // the lever × the engines' mean power
-    const W     = mass * 9.81;
-
-    const wowLatch = S.wow && (S.vs ?? 0) < -50;  // latch only when landing (descending), not takeoff
-    if (onGround && (L < W || wowLatch)) {  // wow latch: stay on ground once down
-      /* ── Ground roll ──
-         Forces: thrust, aerodynamic drag, rolling friction, brakes.
-         Heading via nose wheel steering.                              */
-      const muRoll  = perf.muRoll  ?? 0.05;   // grass ≈ 0.05, tarmac ≈ 0.02
-      const muStatic = perf.muStatic ?? muRoll * 1.8;   // breakaway: idle won't roll a parked jet
-      const muBrake = perf.muBrake ?? 0.35;
-      const engineDead = (S.enginePower ?? 1.0) < 0.05;
-      /* The speed over the ground — what the wheels roll at and the forces change (F/m). The airspeed follows from it:
-         along the nose the true airspeed is the ground speed plus the headwind (the wind along the nose; a crosswind
-         doesn't drift the wheels), the IAS that through the day's air. Kept as S.gs from frame to frame; derived again
-         from the IAS when someone else set the speed (a quick start, a test, the touchdown from the air). Standing
-         still the IAS is the headwind — until 2026-12-13 the IAS itself was integrated and the wind did nothing here. */
-      const sig       = Math.max(0.05, rho / 1.225);
-      const headw_ms  = -(windN_ms * Math.cos(S.hdg * DEG) + windE_ms * Math.sin(S.hdg * DEG));
-      const ownGs     = S.wow && S.gs != null && S.gsFor === S.spd;
-      const spd_ms_gnd = ownGs ? S.gs * 0.5144
-                       : S.spd < 1 ? 0                                                     // at rest (a tailwind reads 0 too)
-                       : Math.max(0, S.spd * 0.5144 / Math.sqrt(sig) - headw_ms);
-      /* Parking brake latches full braking (holds against thrust even at a standstill);
-         momentary brakes / idle-stop only bite once actually rolling. */
-      const braking = (S.parkBrake || ((_idleThr || engineDead || S.braking) && spd_ms_gnd > 0.5)) ? 1 : 0;
-
-      /* Static (breakaway) friction below taxi speed for jets, so idle thrust alone can't
-         start a parked aircraft rolling — it takes a touch above idle to break away, then
-         idle sustains the taxi once moving. */
-      const muGround  = (isTurbofan && spd_ms_gnd < 1.0) ? muStatic : muRoll;
-      /* Brakes ramp in over ~3 s after a ~0.8 s delay — no instant slam on touchdown.
-         Wheel braking comes from the selected AUTO BRK level (engages once the ground
-         spoilers are out), unless the pilot brakes manually / sets the park brake → full. */
-      const _brakeRamp  = S.parkBrake ? 1 : Math.min(1, Math.max(0, (_grT - 0.8) / 3));   // park brake bites full at once (the ramp is landing anti-slam)
-      const _manualBrk  = S.parkBrake || S.braking;
-      let _brakeLevel;
-      if (_manualBrk) {
-        _brakeLevel = 1;                                              // pilot brake / park brake → full
-      } else if (ac.autobrake) {
-        /* Jet: the selected AUTO BRK level, engaging once the ground spoilers are out. */
-        const _abMul = ({ OFF: 0, LO: 0.4, MED: 0.6, MAX: 1.0 })[S.autobrake ?? 'OFF'] ?? 0;
-        _abEngaged   = _abMul > 0 && (S.speedBrake ?? 0) >= 2;
-        _brakeLevel  = _abEngaged ? _abMul : 0;
-      } else {
-        _brakeLevel = 0.6;                                            // no autobrake (light aircraft): moderate idle braking, as before
-      }
-      /* The tyres' friction and the brakes act on the load the wheels carry — the weight less the wing's lift: at
-         speed with the flaps out the wing still carries most of it, and dumping that lift onto the wheels is the ground
-         spoilers' job (until 2026-12-13 it was μ · W — full brakes from 140 kt stopped as short without spoilers) */
-      const F_net     = T - D - wheelFriction({ W, L, mu: muGround + braking * muBrake * _brakeLevel * _brakeRamp });   // T: the reverser in it (above)
-      let   newGs_ms  = Math.max(0, spd_ms_gnd + F_net / mass * dt);
-      /* Park-brake latch — a set brake holds the aircraft at a standstill; idle/taxi thrust
-         can't creep it forward (works for any type, incl. turbojets without static breakaway). */
-      if (S.parkBrake && spd_ms_gnd < 1.0 && F_net > 0) newGs_ms = Math.min(newGs_ms, spd_ms_gnd);
-      const newSpd_ms = newGs_ms;   // the wheels' speed — the nosewheel steering and the yaw below turn the path at it
-
-      newGs  = newGs_ms / 0.5144;
-      newSpd = Math.max(0, (newGs_ms + headw_ms) * Math.sqrt(sig)) / 0.5144;   // the IAS: the airspeed along the nose
-      newAlt = groundFt;
-      vs     = 0;
-      {
-        /* Nose-wheel steering: yaw rate ∝ steer angle × ground speed, so it only
-           turns while rolling (can't pivot a stationary aircraft). Capped at 30°/s. */
-        const yawRate = Math.max(-30, Math.min(30, (S.steer ?? 0) * newGs * 1.1));   // °/s — at the wheels' speed
-        if (yawM) {
-          /* Measured airframe (core/yaw.js): the pedals steer the nosewheel too; thrust asymmetry
-             and the rudder turn the nose beyond that once the nosewheel can't hold it sideways. */
-          const rud = _rudderAll();
-          const g = groundYawStep(yawM, {
-            yawDev: (S.yawDev ?? 0) * DEG, q, tas: tas_ms, thrust: _engThrust(), dead: _engDead,
-            rudder: rud, weightOnWheels: W - L,
-            pedalRate: pedalYawRate(yawM, rud - newTacRudder, newSpd_ms, mass, W - L),   // the nosewheel follows the pedals, not TAC's rudder
-          }, dt);
-          newYawDev = g.yawDev / DEG;                                   // the pedals' turn and any swing
-          newHdg = (((S.hdg + (yawRate + newYawDev) * dt) % 360) + 360) % 360;
-        } else {
-          /* No measured airframe: the pedals steer the nosewheel like the tiller (a light aircraft
-             steers with its pedals); full pedal = full steering. */
-          const rud = (S.rudder ?? 0) + (S.rudderTrim ?? 0);
-          const steerYaw = rud === 0 ? yawRate
-            : Math.max(-30, Math.min(30, Math.max(-1, Math.min(1, (S.steer ?? 0) + rud)) * newGs * 1.1));
-          newHdg = (((S.hdg + steerYaw * dt) % 360) + 360) % 360;
-        }
-      }
-
-    } else {
-      /* ── Flight model ──
-         Point-mass wind axes. VS integrated across frames via S.vs.  */
-      const vz_ms  = (S.vs ?? 0) / 196.85;
-      const gamma  = Math.asin(Math.max(-0.5, Math.min(0.5, vz_ms / tas_ms)));
-
-      /* The flight path bends with the lift's excess over the weight's normal part. Its damping is in the lift itself:
-         α = θ − γ, so a path below the attitude's raises α and the lift, and bends it back (no −k·γ pull toward level).
-         core/forces.js; the trim shifts the pitch equilibrium */
-      const { aLong: a_long, dGamma } = flightPathRates({ T, D, L, W, mass, alphaRad: alpha, gammaRad: gamma, tasMs: tas_ms, trim: S.trim ?? 0 });
-
-      const newTas_ms = Math.max(0, tas_ms + a_long * dt);   // integrate TAS (forces are real); display IAS
-      const newGamma  = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, gamma + dGamma * dt));
-
-      newSpd = newTas_ms * Math.sqrt(Math.max(0.05, rho / 1.225)) / 0.5144;   // TAS → IAS for the gauge
-      vs     = newTas_ms * Math.sin(newGamma) * 196.85;
-
-      /* High-alpha stall: CL at CL_max — the lift can't grow, so the force balance lets it mush down (α = θ − γ); the
-         nose drops (a stand-in until the stall is modelled — issues.md, *Stall handling*). No extra sink: pushed on top
-         of the force balance it fed itself (the steeper path raised α, which pushed again) */
-      if (CL > CL_max_e * 0.95) {
-        const sf = Math.min(1, (CL / CL_max_e - 0.95) / 0.05);
-        newPitch = Math.max(newPitch - 3 * sf * dt, -15);
-      }
-
-      /* Liftoff: bump clear of ground to release WoW next frame */
-      newAlt = Math.max(onGround ? groundFt + 1 : groundFt, S.alt + vs * dt / 60);
-
-      /* Coordinated turn — rate uses true airspeed */
-      const turnRate = 9.81 * Math.tan(newRoll * DEG) / Math.max(10, newTas_ms);
-      newHdg = (S.hdg + turnRate * dt * 180 / Math.PI + 360) % 360;
-
-      /* Yaw away from the coordinated turn (core/yaw.js): thrust asymmetry, a dead engine's drag,
-         the rudder, the fin and the fuselage turn the nose off the flight path (sideslip β). The
-         heading stays the nose; the aircraft moves along heading + β (dead reckoning below). */
-      if (yawM) {
-        const y = yawStep(yawM, {
-          beta: (S.beta ?? 0) * DEG, yawDev: (S.yawDev ?? 0) * DEG, q, tas: newTas_ms,
-          thrust: _engThrust(), dead: _engDead,
-          rudder: _rudderAll(),
-        }, dt, mass);
-        newBeta     = Math.max(-30, Math.min(30, y.beta / DEG));
-        newYawDev   = y.yawDev / DEG;
-        newLatAccel = y.latAccel;
-        newHdg      = (newHdg + newYawDev * dt + 360) % 360;
-      }
-
-      /* ── Rotary engine gyroscopic precession ──
-         Le Rhône spins clockwise seen from pilot.
-         Pitch-up → yaw right. Left bank → pitch-down assist. Right bank → pitch-up resistance.
-         All effects scale with throttle (engine spin speed).                                  */
-      if (ac.rotaryEngine?.gyroscopicTorque) {
-        const gyro = throttle * 0.6;                          // strength scales with power
-        newHdg  = (newHdg  + newPitchRateVal * gyro * dt * 1.5 + 360) % 360;  // pitch → yaw
-        newPitch = Math.max(-maxPitch, Math.min(maxPitch,
-          newPitch - newRollRateVal * gyro * dt * 0.4));       // roll → pitch couple
-      }
-    }
-
-    /* WoW — weight on wheels (squat switch) */
-    newWow = newAlt <= groundFt + 0.5;
-    if (!S.wow && newWow) newTouchdownVS = vs;   // record VS on touchdown
-
-  }
-
-  /* ── ILS needles — the geometric LOC/GS from the top (display value) ── */
-  const ilsLoc = _ilsNow.loc;
-  const ilsGs  = _ilsNow.gs;
+  /* ── The flight model (core/flightmodel.js) — forces, attitude, the ground roll or the flight path, the autopilot ── */
+  const m = flightModelStep(ac, S, { dt, groundFt: _grdElev, idleThr: _idleThr, wind,
+                                     ils: { locCap, gsCap, locTgtHdg: _ilsNow.locTgtHdg, gsAlt: _ilsNow.gsAlt } });
+  if (m.apPatch) setState(m.apPatch);                        // the V/S mode's altitude capture
+  const newWow = m.wow, newAlt = m.alt, newSpd = m.spd;
+  let vs = m.vs;
 
   /* ── FMA ── (core/fma.js) the glass airliners'; the other panels have none — S.fma stays as it is ── */
   const fma = fmaFor(ac, S, { wow: newWow, vs, alt: newAlt, fieldElev: _grdElev, locCap, gsCap }) ?? S.fma;
@@ -380,29 +70,8 @@ export function tickPhysics(dt) {
     vs += (random() - 0.5) * turb * 300;
   }
 
-  /* ── Dead reckoning — ground velocity = TAS vector + wind. On the ground the wheels
-     hold the aircraft, so no wind drift — it only tracks along its heading (a parked
-     aircraft doesn't get blown across the apron). "On the ground" = a frame the ground roll
-     ran (newGs set): the touchdown frame still flies — its WoW reads true, but dropping the
-     wind there moved it a frame at the TAS (30 kt too fast in a 30 kt headwind). ── */
-  const _rolled = newGs != null;
-  const hdgRad = (newHdg + newBeta) * DEG;           // the flight path: the nose + sideslip
-  const cosLat = Math.cos(S.lat * DEG);
-  const _rhoRatio = densityRatio(newAlt);                                              // ρ/ρ₀ at the new altitude (the day's)
-  const _tasMs    = _rolled ? newGs * 0.5144                                           // on the wheels: the ground roll's speed
-                  : newSpd * 0.5144 / Math.sqrt(Math.max(0.05, _rhoRatio));            // in the air: TAS (IAS→TAS), the wind added below
-  const acN_ms = _tasMs * Math.cos(hdgRad);
-  const acE_ms = _tasMs * Math.sin(hdgRad);
-  const gndN_ms = acN_ms + (_rolled ? 0 : windN_ms);
-  const gndE_ms = acE_ms + (_rolled ? 0 : windE_ms);
-  const newLat  = S.lat + gndN_ms / 1852 / 60 * dt;
-  const gsOut   = Math.hypot(gndN_ms, gndE_ms) / 0.5144;   // kt over the ground — the ND's GS, the ground roll's state
-  const newLon  = S.lon + gndE_ms / 1852 / 60 / cosLat * dt;
-
-  /* The rates carry to the next frame — the attitude's momentum (until 2026-11-15 they were declared inside the
-     manualControl block and fell back to S.pitchRate here, 0 forever: pitch moved ~0.28°/s, roll ~2.8°/s) */
-  const newRollRate  = newRollRateVal;
-  const newPitchRate = newPitchRateVal;
+  /* ── The position (core/flightmodel.js) — the flight path, the wind in the air ── */
+  const pos = deadReckon(S, { alt: newAlt, spd: newSpd, hdg: m.hdg, beta: m.beta, gs: m.gs, wind, dt });
 
   /* ── Crash detection (core/crash.js): a hard landing, an overspeed, terrain ── */
   const _crash = crashCheck(ac, { wasWow: S.wow, wow: newWow, vs, spd: newSpd, alt: newAlt,
@@ -418,36 +87,26 @@ export function tickPhysics(dt) {
   /* The systems this tick moves (each its owner's): the coolant / CHT temperature (core/cooling.js), the thrust
      reverser's and the ground spoilers' automatics (core/thrust.js, core/flaps.js), the gear's travel (core/gear.js) */
   const _coolPatch = coolantStep(ac, S, { alt: newAlt, spd: newSpd, dt });
-
   const _trPatch   = reverserAuto(ac, S, { wow: newWow, spd: newSpd, idle: _idleThr });
   const justTouched = !S.wow && newWow;
   const _sbPatch   = spoilersAuto(ac, S, { wow: newWow });
   const _gearPatch = gearAnimStep(ac, S, dt);
 
   /* ── Pushback (core/pushback.js): while the tug pushes, it sets the pose ── */
-  const { lat: pbLat, lon: pbLon, hdg: pbHdg, patch: pbPatch } = pushbackStep(ac, { lat: newLat, lon: newLon, hdg: newHdg });
+  const { lat: pbLat, lon: pbLon, hdg: pbHdg, patch: pbPatch } = pushbackStep(ac, { lat: pos.lat, lon: pos.lon, hdg: m.hdg });
 
   /* gs: kt over the ground; gsFor: the IAS a ground-roll frame went with — the next frame carries S.gs on (else derived again) */
-  setState({ alt: newAlt, spd: newSpd, gs: gsOut, gsFor: newGs != null ? newSpd : null, hdg: pbHdg, pitch: newPitch, roll: newRoll,
-             beta: newBeta, yawDev: newYawDev, latAccel: newLatAccel,   // the yaw axis (core/yaw.js), deg · deg/s · m/s²
-             tacRudder: newTacRudder,                                     // TAC's rudder (core/yaw.js tacRudder)
-             rollRate: newRollRate, pitchRate: newPitchRate, fieldElev: _grdElev,   // nearer airport — drives the shadow's AGL gate (outside.js), all panels
-             ...( _flapActual != null ? { flapPos: _flapActual } : {} ),   // smoothed flap position — visual reads this so flaps & aero move together
-             vs, ilsLoc, ilsGs, locCaptured: locCap, gsCaptured: gsCap, fma, lat: pbLat, lon: pbLon,
+  setState({ alt: newAlt, spd: newSpd, gs: pos.gs, gsFor: m.gs != null ? newSpd : null, hdg: pbHdg, pitch: m.pitch, roll: m.roll,
+             beta: m.beta, yawDev: m.yawDev, latAccel: m.latAccel,     // the yaw axis (core/yaw.js), deg · deg/s · m/s²
+             tacRudder: m.tacRudder,                                     // TAC's rudder (core/yaw.js tacRudder)
+             rollRate: m.rollRate, pitchRate: m.pitchRate, fieldElev: _grdElev,   // nearer airport — drives the shadow's AGL gate (outside.js), all panels
+             flapPos: m.flapPos,                                         // smoothed flap position — visual reads this so flaps & aero move together
+             vs, ilsLoc: _ilsNow.loc, ilsGs: _ilsNow.gs, locCaptured: locCap, gsCaptured: gsCap, fma, lat: pbLat, lon: pbLon,
              prevAlt: S.alt, time: S.time + dt,
-             wow: newWow, touchdownVS: newTouchdownVS,
+             wow: newWow, touchdownVS: m.touchdownVS,
              groundRollT: newWow ? (S.groundRollT ?? 0) + dt : 0,   // seconds since touchdown → brake/spoiler/reverser ramp
-             autobrakeActive: _abEngaged,                           // DECEL — panel/ECAM annunciation
+             autobrakeActive: m.abEngaged,                          // DECEL — panel/ECAM annunciation
              ...(S.braking && newWow && ac.autobrake && (S.autobrake ?? 'OFF') !== 'OFF' ? { autobrake: 'OFF' } : {}),  // manual braking disarms autobrake
              ..._coolPatch, ..._trPatch, ..._gearPatch, ..._sbPatch, ...pbPatch });
   if (justTouched && ac.engine?.type === 'turbofan') setThrottle(0);   // levers to idle on touchdown (no spool-up to hold speed)
 }
-
-/* The state kept between frames starts fresh with each mission — until 2026-12-13 nothing called this, and the
-   smoothed flaps (and the AP's state, core/autopilot.js now) followed into the next mission (an A350 approach at
-   flaps 3, then the A220's FL350 start: flaps 3 in the aero, +110 ft and −10 kt in its first 10 s) */
-export function resetPhysics() {
-  _flapActual = null;   // re-seeded from the mission's flap setting on the next tick
-}
-onMissionReset(resetPhysics);
-

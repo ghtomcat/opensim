@@ -99,9 +99,9 @@ not draw. Grouped by role:
 | World | `elevation.js` (Mapbox Terrain-RGB DEM: one tile cache, `elevM(lat, lon)`, and `tickElevation()` → `S.terrainElevFt`) |
 | Data contract | `vocab.js` (the names data and code share — vehicle types, panels, engine sounds, triggers, rocket events, failures, comm profiles; a misspelled name throws), `schema/` (`check.js` validator; `mission.js`, `catalog.js`, `aircraft.js` schemas; `known.js`: logged violations) |
 | Engine | `engine.js` (start and shutdown lifecycle — the owner of `engineState`) |
-| Physics | `physics.js` (fixed-wing), `forces.js` (the force model as pure functions — the aerodynamic coefficients, flaps, ground effect, ground spoilers, the wheels' friction on W − L, the pitch controller, the flight-path rates — read by the physics and by `takeoff-distance.js`), `takeoff-distance.js` (the takeoff integrated ahead of time with those forces: the rules' four cases — 14 CFR 25.109/25.113), `takeoff-v1.js` (V1 from the balanced field, VMCG, VMCA, V2, the field length against the runway ahead), `airframe.js` (the geometry the physics reads from `dimensions`: nominal CG, engine positions, vertical tail and rudder), `yaw.js` (the yaw axis: sideslip `beta` and the yaw away from the coordinated turn `yawDev`, from thrust asymmetry, windmilling drag, fin, rudder and fuselage — only for a measured tail), `trim.js` (the trim — the angle of attack and the thrust for level flight at a speed, solved from physics.js's force model: an airborne start, a situation, the AP's trim angle), `takeoff-perf.js` (takeoff speeds: VR and V2 from the aircraft's own lift for the transport category — `performance.takeoffFlaps`; the handbook's `Vr` for the rest; V1 = VR for now; read by the physics' rotation gate, the callouts, the "at V1" failure and the PFD), `rocket.js` (launch, staging, orbit, booster recovery), `thrust.js`, `pushback.js` |
+| Physics | `physics.js` (one tick of a winged aircraft — the order of the calls, §7.1), `flightmodel.js` (the force-based flight model: thrust, attitude, the ground roll, the flight path, the position — §7.2), `ground-ref.js` (the ground — the nearer airport's elevation — and the position against a runway), `geo.js` (great-circle distance and bearing), `wind.js` (the wind from the mission's weather), `crash.js` (the crash rules, pure), `cooling.js` (the coolant / CHT heat balance), `forces.js` (the force model as pure functions — the aerodynamic coefficients, flaps, ground effect, ground spoilers, the wheels' friction on W − L, the pitch controller, the flight-path rates — read by the physics and by `takeoff-distance.js`), `takeoff-distance.js` (the takeoff integrated ahead of time with those forces: the rules' four cases — 14 CFR 25.109/25.113), `takeoff-v1.js` (V1 from the balanced field, VMCG, VMCA, V2, the field length against the runway ahead), `airframe.js` (the geometry the physics reads from `dimensions`: nominal CG, engine positions, vertical tail and rudder), `yaw.js` (the yaw axis: sideslip `beta` and the yaw away from the coordinated turn `yawDev`, from thrust asymmetry, windmilling drag, fin, rudder and fuselage — only for a measured tail), `trim.js` (the trim — the angle of attack and the thrust for level flight at a speed, solved from physics.js's force model: an airborne start, a situation, the AP's trim angle), `takeoff-perf.js` (takeoff speeds: VR and V2 from the aircraft's own lift for the transport category — `performance.takeoffFlaps`; the handbook's `Vr` for the rest; V1 = VR for now; read by the physics' rotation gate, the callouts, the "at V1" failure and the PFD), `rocket.js` (launch, staging, orbit, booster recovery), `thrust.js`, `pushback.js` |
 | Aircraft systems | `fuel.js`, `fuel-system.js` (airliners), `electrical.js`, `battery.js`, `hydraulics.js`, `alerts.js` (the warning/caution levels in `S.warnings`, published per owner), `baro.js`, `failures.js`, `aircraft-config.js` |
-| Navigation & automation | `route.js` (full route: SID/airways/STAR/approach), `lnav.js`, `vnav.js`, `managed-speed.js`, `fma.js`, `airway-graph.js`, `taxi-graph.js`, `taxi.js` (the active taxi route + clearance), `flightplan.js` (the active flight plan) |
+| Navigation & automation | `autopilot.js` (the AP's control laws — the bank and pitch it commands — and the FCU's targets and commands), `ils.js` (LOC/GS deviations and capture), `route.js` (full route: SID/airways/STAR/approach), `lnav.js`, `vnav.js`, `managed-speed.js`, `fma.js`, `airway-graph.js`, `taxi-graph.js`, `taxi.js` (the active taxi route + clearance; the runway-vacate detection), `flightplan.js` (the active flight plan) |
 | Crew, radio, sound | `crew.js` (PF/PM/ATC/GPWS voice dispatch), `radio.js` (comm-chain filtering), `audio.js` (the one AudioContext + worklet loading), `sound.js` (Web Audio engine synthesis), `*-processor.js` (AudioWorklet engine/crackle synthesizers: DB 605, Le Rhône 9J, Lycoming, R-2800) |
 | I/O | `keymap.js` (the one key map: which key does what, on which vehicle; the dispatcher; generates the key map and `docs/keybindings.md`), `input.js` (what the flight keys do; mouse and gamepad), `telemetry.js` + `blackbox.js` (recording/export), `hil.js` (hardware-in-the-loop), `liveflight.js` (live ADS-B lookup) |
 
@@ -743,27 +743,47 @@ Tracked in `issues.md` (*The outside view borrows the flight state for its camer
 
 ## 7. Aircraft Physics (`core/physics.js`)
 
-`tickPhysics(dt)` simulates every winged aircraft, once per frame (§6.2). It's one
-function of about 680 lines that reads `S` and the aircraft JSON and ends in a single
-`setState()` with the new state. Rockets (`core/rocket.js`) have their own
-ticker and are described separately.
+`tickPhysics(dt)` simulates every winged aircraft, once per frame (§6.2). It reads `S`
+and the aircraft JSON, calls the modules below in a fixed order, and ends in a single
+`setState()` with the new state. Each piece is a function of explicit inputs that returns
+its result (most of them pure, `S` passed in as `st`); `tickPhysics` decides the order and
+writes. Rockets (`core/rocket.js`) have their own ticker and are described separately.
+
+The split from one 680-line function (2026-12-13/14, `issues.md` → *`tickPhysics()` is one
+640-line function*) was behaviour-preserving, held by `tests/physics-fingerprint.spec.js`
+(eleven flights compared bit for bit — `testing.md` → *Physics fingerprints*).
 
 ### 7.1 One tick, in order
 
 ```
-guards        no aircraft / paused / crashed / no envelope → return
-ground ref    field elevation of the NEARER airport (departure or arrival threshold)
-ILS           LOC/GS deviation from the arrival runway threshold; LOC/GS capture
-vacate        on the ground: has the aircraft left the landing runway? (taxi-in trigger)
-model         the force-based flight model (7.2) — no manualControl: no physics
-FMA           Airbus/Boeing phase model (core/fma.js), glass panels only
-wind          from the mission weather source (manual / live METAR / fallback)
-navigation    ground velocity = TAS along heading + wind (no wind drift on the ground) → lat/lon
-crash         hard landing, overspeed, terrain (CFIT)
-engine temps  coolant/CHT heat balance (aircraft.cooling + OAT) — the oil temperature is each engine's (core/engine.js)
-automation    thrust reverser, ground spoilers, gear animation (12 s), pushback pose
-write         one setState() — includes S.time += dt
+guards        no aircraft / paused / crashed / no envelope / no manualControl → return
+ground        fieldElevation()     ground-ref.js   the NEARER airport's field elevation
+ILS           ilsStep()            ils.js          LOC/GS deviation from the arrival threshold; capture
+vacate        vacateCheck()        taxi.js         off the landing runway at taxi speed → S.vacated
+wind          windNow()            wind.js         the mission's weather (manual / live METAR / fallback)
+model         flightModelStep()    flightmodel.js  (7.2) — inside, in order:
+                thrustNow()                          engine shares, thrust available, TAC, reverser
+                flap ramp                            ~9 s per stage (its state reset per mission)
+                autopilotStep()    autopilot.js      the AP's bank and pitch (null = the stick's)
+                attitudeStep()                       roll / pitch toward the targets, the nose gear
+                aero()             forces.js         lift, drag (+ windmilling, yaw.js)
+                groundRollStep() | airStep()         on the wheels | in the air
+                weight on wheels, touchdown VS
+FMA           fmaFor()             fma.js          glass airliners only
+turbulence                                         vertical buffeting (seeded random)
+position      deadReckon()         flightmodel.js  flight path (+ the wind in the air) → lat/lon, GS
+crash         crashCheck()         crash.js        hard landing, overspeed, terrain → crashed, return
+systems       coolantStep()        cooling.js      coolant / CHT heat balance (the oil is each engine's, engine.js)
+              reverserAuto()       thrust.js       reverser auto-deploy / stow
+              spoilersAuto()       flaps.js        ground spoilers on touchdown, retract on thrust
+              gearAnimStep()       gear.js         gear travel (12 s)
+pushback      pushbackStep()       pushback.js     the tug's pose overrides the position
+write         one setState() — includes S.time += dt; the levers to idle on a turbofan's touchdown
 ```
+
+Each module owns its piece: the systems' automatics sit with the owners of their
+controls (the gear lever's `gear.js`, the speed brake's `flaps.js`, the thrust levers'
+`thrust.js`), so a command and its automatic live together.
 
 ### 7.2 The force-based model (`manualControl: true`)
 
@@ -821,7 +841,7 @@ the centre of mass; attitude isn't produced by moments.
   category, so the aircraft lifts off where the lift at ~10° pitch carries the weight (VLOF = VR + 10).
   The nose gear: on the wheels the attitude never goes below the ground attitude (0°) — above VR
   the pilot can only rotate up about the main gear; after a nose-low touchdown it is brought up.
-- **Autopilot:** it lives in this branch and only produces targets.
+- **Autopilot** (`core/autopilot.js`, `autopilotStep()`): engaged in flight, it only produces targets.
   - **Lateral:** a bank command toward the localizer, LNAV (`core/lnav.js`) or the
     heading bug.
   - **Vertical:** altitude → vertical speed → flight-path angle → pitch, with a trim
@@ -829,6 +849,13 @@ the centre of mass; attitude isn't produced by moments.
     (`core/vnav.js`) or the FCU; selected V/S and glideslope tracking with flare are
     handled here too.
   - The autopilot flies through the same attitude controller as the stick.
+  - Its state between ticks (the eased V/S command, the V/S reference altitude) is its own,
+    reset per mission; the V/S mode's altitude capture comes back as a patch (`vsSelected: false`).
+
+The model's parts in `core/flightmodel.js`: `thrustNow()` (thrust, TAC), `attitudeStep()`,
+`groundRollStep()` and `airStep()` (the two branches above), `deadReckon()` (the position);
+`flightModelStep()` calls them. The forces are `core/forces.js`'s, shared with the takeoff
+calculation (`core/takeoff-distance.js`); the yaw axis is `core/yaw.js`'s.
 
 ### 7.3 The kinematic model — removed
 
@@ -840,7 +867,7 @@ the autopilot.
 
 ### 7.4 Ground and terrain
 
-- **"Ground" is the field elevation of the nearer airport**, a flat plane at
+- **"Ground" is the field elevation of the nearer airport** (`fieldElevation()`, `core/ground-ref.js`), a flat plane at
   `departure.elevation` or `arrival.elevation`, whichever threshold is closer. Takeoff,
   landing, weight on wheels and the autopilot's ground logic all use it.
 - **Real terrain only enters as a crash check.** Each sim tick, `core/elevation.js`
@@ -859,9 +886,12 @@ the autopilot.
 | Overspeed | above the sourced limit: `envelope.vne` (a propeller aircraft) or `vmo` at the altitude (a jet — one value or a schedule by altitude, `vmoAt()` in `core/limits.js`) × 1.15, or Mach above `envelope.mmo` + 0.07; an aircraft without a sourced limit has no overspeed crash (`maxSpd` is no limit) |
 | Terrain | below `S.terrainElevFt` (where that is > field + 100 ft) |
 
-A crash sets `S.crashed` (physics stops), `crashReason`, and logs to the black box.
-`checkCrash()` in `index.html` shows the screen. Crash checks apply to the force model
-only.
+The rules are `crashCheck()` in `core/crash.js` — pure: it returns the reason, and
+`tickPhysics` sets `S.crashed` (physics stops) and `crashReason`, stops the engines and
+logs to the black box. `checkCrash()` in `index.html` shows the screen. The contacts not
+covered yet (a gear-up landing, tail / nacelle / wingtip strikes, an overrun) and the plan
+for them — rules returning events with a severity, limits as data, damage the ground roll
+reads — are in `issues.md` → *Contact without consequence*.
 
 ### 7.6 Known model issues
 
@@ -976,7 +1006,7 @@ aircraft that declare the matching data.
 | `core/fuel-system.js` | turbofans | the fuel switches by element (`S.fuelCtl`, through `fuelPump` / `fuelValve`); a generic solver over the aircraft's fuel layout (`aircraft.fuelSystem`: tanks with a usable capacity in kg, pumps in a tank feeding a side — `main`, or `override`, the centre tank's, feeding first —, the engines by side, crossfeed valves, a default load; without a layout the default — wing tanks and a centre tank, 30 % of the mass, loaded at 60 %): each engine draws its fuel flow (`S.engines[i].ff`) — `S.fuelSys = { tanks, pumps, valves, feeds, suction, fob }`; `fuelView()` for the FUEL page (`drawFuelPage`, the glass's lower ECAM ELEC → HYD → FUEL) and `fuelCautions()` (pump LO PR, LO LEVEL, IMBALANCE — its own `FUEL_…` keys in `S.warnings`) | **display only** — no starvation, no mass or CG change; light aircraft keep `core/fuel.js` |
 | `core/engine.js` | every aircraft with an `engine`; the APU on aircraft with an `apu` | `engineState`, `engineStartT`, `engineStopT`, `enginePower`, `engineFactors`, `n1`; `apuMasterOn`, `apuState`, `apuStartT`, `apuRunning`, `apuFireArmed` | the start and shutdown lifecycle on sim time, power, the N1 spool (§9.2); the APU |
 | `core/failures.js` | all (by mission) | scripted failures (§2.5); carb ice (`carbIceLevel`); coolant leak → seize | the `failure`, `ice` and `seizure` power factors; a seized engine stops (`engineQuit()`) |
-| cooling (in `core/physics.js`) | aircraft with `cooling` | `coolantTemp` | heat balance (§7.1); `failures.js` seizes the engine at `cooling.critical` |
+| `core/cooling.js` | aircraft with `cooling` | `coolantTemp` | heat balance (`coolantStep()`, called by the physics each tick — §7.1); `failures.js` seizes the engine at `cooling.critical` |
 
 Light-aircraft switches (`masterBat`, `masterAlt`, `avionicsOn`, `magnetos`, `lights`;
 the Velis `switches`) are plain fields in `S`, toggled by the cockpit. They aren't a
@@ -1083,7 +1113,7 @@ systems*.
 ## 10. Navigation and Automation
 
 Everything that decides *where to go* and *what the automation commands*. It builds on
-the world data (§4) and feeds the autopilot inside `tickPhysics()` (§7.2). (Browser URLs and
+the world data (§4) and feeds the autopilot (`core/autopilot.js`, called inside the flight model — §7.2). (Browser URLs and
 history are a different topic: [url-routing.md](url-routing.md).)
 
 ### 10.1 The flight plan: `core/route.js` and `core/flightplan.js`
@@ -1149,7 +1179,7 @@ pushes, `autopilot`, `autothrust` — folded in from `core/fcu.js` on 2026-12-14
 
 ### 10.3 Flight mode annunciation: `core/fma.js`
 
-`physics.js` calls the FMA every tick. A shared phase model (`parked`, `takeoff`,
+`physics.js` calls the FMA every tick (`fmaFor()`, which assembles its inputs). A shared phase model (`parked`, `takeoff`,
 `climb`, `cruise`, `descent`, `approach`, from weight on wheels, N1, vertical speed,
 altitude vs target, gear) is translated into each manufacturer's words:
 `computeAirbusFMA()` (5 columns) or `computeBoeingFMA()` (3 fields), chosen by
@@ -1163,8 +1193,8 @@ other panels have no mode annunciator.
 | Taxi graph | `core/taxi-graph.js` | Builds a graph from bundled OSM taxiways (`TAXI_WAYS`), or fetches them live from Overpass for airports not bundled. Stand lead-in lines are stitched on as edges. Dijkstra gives a route; collapsing edges by `ref` gives the clearance text ("T5, A, A5"). |
 | Taxi route + clearance | `core/taxi.js` | Owns the active route, ticked with the sim (map open or not). Departure: stand → departure runway. Arrival: vacate point → assigned gate (`S.arrivalGate`), routed when Ground clears the taxi-in (`clearTaxiIn()`), published once `S.taxiCleared` is set. Recomputed after 80 m of movement or a new goal. Publishes `S.taxiRoute` and `S.taxiClearance` (`via` = the route's taxiway sequence). |
 | Taxi display and phrasing | `display/map.js`, `display/com.js` | The map draws `S.taxiRoute` as the green line; com.js phrases `S.taxiClearance` and assigns the arrival gate from `arrival.dock`. |
-| Runway vacate | `core/physics.js` | Latches `S.vacated` once the aircraft is slow and clear of the runway edge, which unlocks the taxi-in request. |
-| Pushback | `core/pushback.js` + `physics.js` | A main-gear path from the stand backwards onto the taxiway (straight back, then a fillet arc), derived from `S.taxiRoute`; physics overrides the pose while the push runs. |
+| Runway vacate | `core/taxi.js` (`vacateCheck()`, called by the physics each tick) | Latches `S.vacated` once the aircraft is slow and clear of the runway edge, which unlocks the taxi-in request. |
+| Pushback | `core/pushback.js` | A main-gear path from the stand backwards onto the taxiway (straight back, then a fillet arc), derived from `S.taxiRoute`; `pushbackStep()` (called by the physics each tick) overrides the pose while the push runs, on sim time. |
 
 ### 10.5 Observations
 
