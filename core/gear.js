@@ -42,3 +42,14 @@ export function autobrake(level) {
   return true;
 }
 registerCommand('autobrake', (level) => autobrake(level));
+
+/* ── The gear's travel — 12 s between up and down (core/physics.js calls it each tick). gearAnimStep(ac, st, dt) →
+   { gearAnim } (0 up … 1 down), {} on a fixed gear ── */
+const GEAR_TIME = 12;
+export function gearAnimStep(ac, st, dt) {
+  if (ac.fixedGear) return {};
+  const gearTarget = st.gear ? 1 : 0;
+  const gearCur    = st.gearAnim ?? gearTarget;
+  const gearDelta  = dt / GEAR_TIME;
+  return { gearAnim: gearTarget > gearCur ? Math.min(1, gearCur + gearDelta) : Math.max(0, gearCur - gearDelta) };
+}

@@ -79,3 +79,17 @@ export function computeBoeingFMA(p) {
     default:         return [cell('SPD', G),                         roll,  pit('VNAV PTH')];  // cruise
   }
 }
+
+/* The FMA for this tick (core/physics.js calls it) — the glass airliners drive it from the shared phase model; the
+   other panels have no mode annunciator: null, S.fma stays as it is.
+   fmaFor(ac, st, { wow, vs, alt, fieldElev, locCap, gsCap }) — the new flight state; the rest read from st */
+export function fmaFor(ac, st, { wow, vs, alt, fieldElev, locCap, gsCap }) {
+  if (ac.panel !== 'airbus' && ac.panel !== 'e190') return null;
+  const fp = { wow, n1: st.n1 ?? 0, vs, alt, altT: st.altT,
+               gear: st.gear, ap: st.ap, athr: st.athr, fieldElev,
+               navManaged: st.navManaged, altManaged: st.altManaged,
+               vsSelected: st.vsSelected,
+               athrMode: st.athrMode, athrDetent: st.athrDetent,
+               locCap, gsCap };
+  return ac.manufacturer === 'boeing' ? computeBoeingFMA(fp) : computeAirbusFMA(fp);
+}

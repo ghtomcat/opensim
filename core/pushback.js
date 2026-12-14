@@ -13,6 +13,8 @@
    model origin, placed (wheelbase − nose station) ahead of the main gear along the heading,
    so the captured start matches mission-start's parked position (no jump). */
 
+import { S, setState } from './state.js';
+
 const DEG = Math.PI / 180;
 const _m   = (a, b) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * DEG));
 const _brg = (a, b) => { const dN = b[0] - a[0], dE = (b[1] - a[1]) * Math.cos(a[0] * DEG);
@@ -148,4 +150,37 @@ export function tugPose(tp, d) {                          // interpolate the tug
   const f = Math.max(0, Math.min(1, (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1)));
   const lerp = (a, b) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   return { N: lerp(N[i-1], N[i]), H: lerp(H[i-1], H[i]), hdg: _lerpHdg(hdg[i-1], hdg[i], f) };
+}
+
+/* ── The push itself (core/physics.js calls it each tick): the tug walks the aircraft from the stand back onto the
+   taxiway. Path reuses the already-computed taxi route (S.taxiRoute — the green map line): target = first network node,
+   aligned toward the next node (taxi-out heading). Absolute interpolation from the captured stand pose, so no drift.
+   pushbackStep(ac, { lat, lon, hdg }) → { lat, lon, hdg, patch } — the pose this tick (the one given while no push
+   moves the aircraft) and the state to write (hdgT, pushbackDone). Captures the path (S.pushbackTo) on the first frame. ── */
+export function pushbackStep(ac, pose) {
+  let out = { ...pose, patch: {} };
+  if (S.pushbackStart != null && !S.pushbackDone) {               // override the pose only while the push is in progress
+    if (!S.pushbackTo) {                                  // capture the two-phase path once, on the first frame
+      const _gr = ac?.gear || {}, NM_M = 1852;            // model units: 1 NM = 1852 m
+      const _nx = _gr.nose?.x, _mx = _gr.main?.x;         // gear stations fwd of the model origin (NM)
+      const _noseFwdM = (_nx ?? 0) * NM_M;                // origin → nose-gear (matches mission-start parking)
+      const _wbM = _gr.noseGearToMainGear ? _gr.noseGearToMainGear / 1000      // real wheelbase if specified
+                 : (_nx != null && _mx != null) ? (_nx - _mx) * NM_M           // else from gear stations
+                 : 15;
+      setState({ pushbackTo: capturePushback(S.taxiRoute, S.lat, S.lon, S.hdg, _wbM, _noseFwdM) });
+    }
+    const path = S.pushbackTo;
+    if (path) {
+      const PB_DELAY = 6000;                              // wait for the bridge to clear
+      const PB_DUR = Math.max(12000, Math.min(45000, path.len * 250));   // pace by main-gear travel
+      let p = (((S.time ?? 0) - S.pushbackStart) * 1000 - PB_DELAY) / PB_DUR;   // sim time — pause holds the push (until 2026-12-13 the wall clock)
+      p = Math.max(0, Math.min(1, p));
+      if (p > 0) {
+        const pp = pushbackPose(path, p);
+        out = { lat: pp.lat, lon: pp.lon, hdg: pp.hdg, patch: { hdgT: pp.hdgT } };   // nose-wheel steering: straight on the back leg, into the turn
+        if (p >= 1) out.patch.pushbackDone = true;        // motion complete → release to normal taxi physics
+      }
+    }
+  }
+  return out;
 }

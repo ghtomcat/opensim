@@ -46,3 +46,20 @@ export function trim(v) {
   return true;
 }
 registerCommand('trim', (v) => trim(v));
+
+/* ── The ground spoilers' automatics (core/physics.js calls it each tick) — spoilersAuto(ac, st, { wow }) → a patch:
+   auto-deploy on touchdown when armed (lever at 1). The thrust is already idle by then (the flare RETARD), so don't gate
+   on the manual lever — A/THR holds the CL detent, which isn't "idle lever".
+   Auto-retract: deployed spoilers stow to RET (disarmed) when the thrust lever is advanced — on the ground toward CLB
+   (touch-and-go, rejected landing; taxi thrust stays below), in the air only at TOGA (go-around after a bounce — A/THR
+   holds the lever at CLB in normal flight, so a lower threshold would stow an in-flight speed brake). Stowing also ends
+   the autobrake. ── */
+export function spoilersAuto(ac, st, { wow }) {
+  const justTouched = !st.wow && wow;
+  const _lever      = st.lever ?? 0;
+  const _sbRetract  = ac.engine?.type === 'turbofan' && (st.speedBrake ?? 0) === 2
+                   && _lever >= (wow ? 0.4 : 0.95);
+  return justTouched
+    ? { ...(ac.spoilers && (st.speedBrake ?? 0) === 1 ? { speedBrake: 2 } : {}) }
+    : _sbRetract ? { speedBrake: 0 } : {};
+}

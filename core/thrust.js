@@ -125,3 +125,12 @@ export function tickThrust(dt) {
              athrMode, athrDetent });                            // thrust mode for the FMA (null when A/THR off)
   if (retardLever) throttle(0);                                  // RETARD — levers to idle, so on the ground N1 stays at idle
 }
+
+/* ── The thrust reverser's automatics (core/physics.js calls it each tick) — reverserAuto(ac, st, { wow, spd, idle })
+   → a patch: deploy on the rollout above 60 kt with the levers at idle (or braking), stow below; reverserOnT: when the
+   doors start to travel. {} without a reverser ── */
+export function reverserAuto(ac, st, { wow, spd, idle }) {
+  if (!ac.engine?.thrustReverser) return {};
+  const on = wow && spd > 60 && (idle || st.braking);
+  return { thrustReverser: on, ...(on && !st.thrustReverser ? { reverserOnT: st.time } : {}) };
+}

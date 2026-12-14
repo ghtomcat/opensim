@@ -7,21 +7,26 @@
 import { S, setState } from './state.js';
 import { bbEvent } from './blackbox.js';
 import { setEngineFactor, engineAvailable, throttle as setThrottle } from './engine.js';
-import { capturePushback, pushbackPose } from './pushback.js';
-import { computeAirbusFMA, computeBoeingFMA } from './fma.js';
+import { pushbackStep } from './pushback.js';
+import { fmaFor } from './fma.js';
 import { lnavTargetHeading } from './lnav.js';
 import { vnavTargetAlt } from './vnav.js';
 import { runwayThreshold } from './mission-start.js';
 import { indicatedAlt } from './baro.js';
-import { machOf, densityRatio, oatC } from './airdata.js';
+import { machOf, densityRatio } from './airdata.js';
 import { trimAoADeg } from './trim.js';
-import { vmoAt } from './limits.js';
 import { maxThrustN, ratedThrustN, engineSpec } from './engine-thrust.js';
 import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRates } from './forces.js';
 import { vr as takeoffVr } from './takeoff-perf.js';
 import { random } from './random.js';
 import { yawModel, yawStep, windmillDrag, groundYawStep, pedalYawRate, tacRudder } from './yaw.js';
 import { onMissionReset } from './lifecycle.js';
+import { windNow } from './wind.js';
+import { crashCheck } from './crash.js';
+import { coolantStep } from './cooling.js';
+import { gearAnimStep } from './gear.js';
+import { spoilersAuto } from './flaps.js';
+import { reverserAuto } from './thrust.js';
 
 const _DEG = Math.PI / 180;
 const _gcNm = (aLat, aLon, bLat, bLon) => {
@@ -40,11 +45,6 @@ const DEG = Math.PI / 180;
 let _flapActual    = null;     // smoothed flap position (the AERO ramps to the selected stage over ~9 s/stage)
 
 const APPROACH_FLOOR = 4800;   // ft — activate ILS tracking below this
-
-/* ── Crash thresholds ── */
-const CRASH_VS_FPM   = -800;    // hard landing: touchdown VS below this → crash
-const CRASH_OVERSPD  = 1.15;    // overspeed: above the limit (envelope.vne / vmo) × this factor → structural failure
-const CRASH_OVERMACH = 0.07;    // … or above envelope.mmo + this (Markus, 2026-11-13 — a stand-in for the design dive Mach)
 
 export function tickPhysics(dt) {
   const ac = S.aircraft;
@@ -128,7 +128,7 @@ export function tickPhysics(dt) {
   }
 
   /* ── Wind ── (up here: the ground roll reads its component along the nose — the airspeed standing still) */
-  const wx = _getWind();
+  const wx = windNow();                       // core/wind.js
   const windSpd_ms  = wx.spd * 0.5144;
   const windDir_rad = wx.dir * DEG;
   // Wind FROM → air moves in opposite direction
@@ -498,19 +498,8 @@ export function tickPhysics(dt) {
   const ilsLoc = ilsLocNow;
   const ilsGs  = ilsGsNow;
 
-  /* ── FMA ── the glass airliners drive it from the shared phase model (core/fma.js); the
-     other panels have no mode annunciator, so S.fma stays as it is. ── */
-  let fma = S.fma;
-  if (ac.panel === 'airbus' || ac.panel === 'e190') {
-    const fieldElev = _grdElev;   // nearer airport — shared with the shadow renderer (outside.js)
-    const fp = { wow: newWow, n1: S.n1 ?? 0, vs, alt: newAlt, altT: S.altT,
-                 gear: S.gear, ap: S.ap, athr: S.athr, fieldElev,
-                 navManaged: S.navManaged, altManaged: S.altManaged,
-                 vsSelected: S.vsSelected,
-                 athrMode: S.athrMode, athrDetent: S.athrDetent,
-                 locCap, gsCap };
-    fma = ac.manufacturer === 'boeing' ? computeBoeingFMA(fp) : computeAirbusFMA(fp);
-  }
+  /* ── FMA ── (core/fma.js) the glass airliners'; the other panels have none — S.fma stays as it is ── */
+  const fma = fmaFor(ac, S, { wow: newWow, vs, alt: newAlt, fieldElev: _grdElev, locCap, gsCap }) ?? S.fma;
 
   /* ── Turbulence — vertical buffeting only; roll noise causes terrain jitter ── */
   const turb = wx.turbulence ?? 0;
@@ -542,137 +531,28 @@ export function tickPhysics(dt) {
   const newRollRate  = newRollRateVal;
   const newPitchRate = newPitchRateVal;
 
-  /* ── Bounds checker — crash detection ── */
-  {
-    // Hard landing: just touched down (WoW just went true) with excessive VS
-    const justTouched = !S.wow && newWow;
-    if (justTouched && vs < CRASH_VS_FPM) {
-      setState({ crashed: true, crashReason: `HARD LANDING  ${Math.round(vs)} fpm`,
-                 spdT: 0 });
-      setEngineFactor('crash', 0);
-      setThrottle(0);
-      bbEvent({ type: 'crash', reason: `HARD LANDING ${Math.round(vs)} fpm` });
-      return;
-    }
-    // Overspeed: structural failure above the sourced limit — VNE or VMO × 1.15, MMO + 0.07. No sourced limit: none
-    // (envelope.maxSpd is no limit — issues.md, "envelope.maxSpd is three values at once").
-    const env = ac.envelope, lim = env.vne ?? vmoAt(env, newAlt), limName = env.vne != null ? 'VNE' : 'VMO';   // VMO at the altitude (core/limits.js)
-    const mach = env.mmo != null ? machOf(newSpd, newAlt) : 0;
-    const overSpd = lim != null && newSpd > lim * CRASH_OVERSPD, overMach = env.mmo != null && mach > env.mmo + CRASH_OVERMACH;
-    if (overSpd || overMach) {
-      const why = overSpd ? `${Math.round(newSpd)} kt  (${limName} ${Math.round(lim)} kt)` : `M ${mach.toFixed(2)}  (MMO ${env.mmo})`;
-      setState({ crashed: true, crashReason: `OVERSPEED  ${why}`,
-                 spdT: 0 });
-      setEngineFactor('crash', 0);
-      setThrottle(0);
-      bbEvent({ type: 'crash', reason: `OVERSPEED ${why.replace(/\s+/g, ' ')}` });
-      return;
-    }
-    // CFIT — flew into terrain (Mapbox DEM under the aircraft, core/elevation.js). Gated to
-    // terrain meaningfully above the destination field so a normal landing on the runway
-    // (terrain ≈ field) goes through the WoW/touchdown path, not a terrain hit.
-    const _terrFt = S.terrainElevFt;
-    if (!newWow && _terrFt != null && _terrFt > _grdElev + 100 && newAlt <= _terrFt) {
-      setState({ crashed: true, crashReason: `TERRAIN  ${Math.round(_terrFt)} ft`,
-                 spdT: 0 });
-      setEngineFactor('crash', 0);
-      setThrottle(0);
-      bbEvent({ type: 'crash', reason: `CFIT — terrain ${Math.round(_terrFt)} ft` });
-      return;
-    }
+  /* ── Crash detection (core/crash.js): a hard landing, an overspeed, terrain ── */
+  const _crash = crashCheck(ac, { wasWow: S.wow, wow: newWow, vs, spd: newSpd, alt: newAlt,
+                                  terrainFt: S.terrainElevFt, fieldElev: _grdElev });
+  if (_crash) {
+    setState({ crashed: true, crashReason: _crash.reason, spdT: 0 });
+    setEngineFactor('crash', 0);
+    setThrottle(0);
+    bbEvent({ type: 'crash', reason: _crash.log });
+    return;
   }
 
-  /* The oil temperature is each engine's own now (core/engine.js, _stepOil). The cooling's heat input follows the same
-     throttle as the thrust: the power lever; a turbofan its N1 above idle (the A/THR moves N1, not the lever). */
-  const _running  = S.engineState === 'running';
-  const _idleN1   = ac.engine?.idleN1 ?? 22;
-  const _throttle = ac.engine?.type === 'turbofan' ? Math.max(0, Math.min(1, ((S.n1 ?? 0) - _idleN1) / (100 - _idleN1)))
-                                                   : Math.max(0, Math.min(1, S.lever ?? 0));
+  /* The systems this tick moves (each its owner's): the coolant / CHT temperature (core/cooling.js), the thrust
+     reverser's and the ground spoilers' automatics (core/thrust.js, core/flaps.js), the gear's travel (core/gear.js) */
+  const _coolPatch = coolantStep(ac, S, { alt: newAlt, spd: newSpd, dt });
 
-  /* ── Coolant / CHT temperature — heat balance for flap-cooled engines ──
-     Heat in ∝ engine power; heat out ∝ cooling airflow (speed × radiator/cowl flap).
-     T_eq = ambient + heatIn / coolCapacity, lagged by the coolant/cylinder mass.
-     Params in aircraft.cooling {ambient, heat, vRef, coolBase, flapMin, coolMin, tMax, tau}. */
-  let _coolPatch = {};
-  const _cool = ac.cooling;
-  if (_cool) {
-    /* Ambient = the outside air temperature (core/airdata.js: the weather's, at its station, ISA + dev aloft;
-       the aircraft's cooling.ambient where the weather gives none). Cold air (Arctic -22°C) cools far better;
-       hot air (desert) overheats faster. */
-    const _amb   = oatC(newAlt, S, _cool.ambient ?? null);
-    const _heatI = _running ? (S.enginePower ?? 1) * (0.35 + 0.65 * _throttle) * (_cool.heat ?? 50) : 0;
-    const _air   = (_cool.coolBase ?? 0.30) + (1 - (_cool.coolBase ?? 0.30)) * Math.min(1, newSpd / (_cool.vRef ?? 260));
-    const _flapM = (_cool.flapMin ?? 0.5) + (S.coolFlap ?? 1) * (1 - (_cool.flapMin ?? 0.5));
-    /* Battle damage — coolant escaping → the radiator loses its medium, cooling collapses
-       and the temp climbs fast (failures.js then seizes the engine at the critical limit). */
-    const _leak  = S.coolantState === 'leaking' || S.coolantState === 'seizing' || S.coolantState === 'failed';
-    const _cap   = _leak ? (_cool.coolMin ?? 0.28) * 0.15   // coolant gone → overheats at any throttle
-                         : Math.max(_cool.coolMin ?? 0.28, _air * _flapM);
-    const _tEq   = Math.min(_cool.tMax ?? 130, _amb + _heatI / _cap);
-    const _tau   = _leak ? (_cool.tau ?? 22) * 0.5 : (_cool.tau ?? 22);
-    const _now   = S.coolantTemp ?? _amb;
-    _coolPatch = { coolantTemp: _now + (_tEq - _now) * (dt / _tau) };
-  }
-
-  /* Thrust reverser: auto-deploy on rollout above 60 kt, auto-stow below */
-  const _trCapable = !!(ac.engine?.thrustReverser);
-  const _trOn = _trCapable && newWow && newSpd > 60 && (_idleThr || S.braking);
-  const _trPatch = _trCapable ? { thrustReverser: _trOn, ...(_trOn && !S.thrustReverser ? { reverserOnT: S.time } : {}) } : {};   // reverserOnT: the doors start to travel
-
-  /* Ground spoilers: auto-deploy on touchdown when armed (lever at 1). The thrust is already
-     idle by then (the flare RETARD), so don't gate on the manual lever — A/THR holds the CL
-     detent, which isn't "idle lever". */
+  const _trPatch   = reverserAuto(ac, S, { wow: newWow, spd: newSpd, idle: _idleThr });
   const justTouched = !S.wow && newWow;
-  /* Auto-retract: deployed spoilers stow to RET (disarmed) when the thrust lever is advanced —
-     on the ground toward CLB (touch-and-go, rejected landing; taxi thrust stays below), in the
-     air only at TOGA (go-around after a bounce — A/THR holds the lever at CLB in normal flight,
-     so a lower threshold would stow an in-flight speed brake). Stowing also ends the autobrake. */
-  const _lever     = S.lever ?? 0;
-  const _sbRetract = ac.engine?.type === 'turbofan' && (S.speedBrake ?? 0) === 2
-                  && _lever >= (newWow ? 0.4 : 0.95);
-  const _sbPatch = justTouched
-    ? { ...(ac.spoilers && (S.speedBrake ?? 0) === 1 ? { speedBrake: 2 } : {}) }
-    : _sbRetract ? { speedBrake: 0 } : {};
+  const _sbPatch   = spoilersAuto(ac, S, { wow: newWow });
+  const _gearPatch = gearAnimStep(ac, S, dt);
 
-  /* Gear animation — 12-second transit (not for fixed-gear aircraft) */
-  const GEAR_TIME = 12;
-  const gearTarget = S.gear ? 1 : 0;
-  const gearCur    = S.gearAnim ?? gearTarget;
-  const gearDelta  = dt / GEAR_TIME;
-  const newGearAnim = gearTarget > gearCur
-    ? Math.min(1, gearCur + gearDelta)
-    : Math.max(0, gearCur - gearDelta);
-  const _gearPatch = !ac.fixedGear ? { gearAnim: newGearAnim } : {};
-
-  /* ── Pushback: the tug walks the aircraft from the stand back onto the taxiway.
-     Path reuses the already-computed taxi route (S.taxiRoute — the green map line):
-     target = first network node, aligned toward the next node (taxi-out heading).
-     Absolute interpolation from the captured stand pose, so no drift. ── */
-  let pbLat = newLat, pbLon = newLon, pbHdg = newHdg, pbPatch = {};
-  if (S.pushbackStart != null && !S.pushbackDone) {               // override the pose only while the push is in progress
-    if (!S.pushbackTo) {                                  // capture the two-phase path once, on the first frame
-      const _gr = ac?.gear || {}, NM_M = 1852;            // model units: 1 NM = 1852 m
-      const _nx = _gr.nose?.x, _mx = _gr.main?.x;         // gear stations fwd of the model origin (NM)
-      const _noseFwdM = (_nx ?? 0) * NM_M;                // origin → nose-gear (matches mission-start parking)
-      const _wbM = _gr.noseGearToMainGear ? _gr.noseGearToMainGear / 1000      // real wheelbase if specified
-                 : (_nx != null && _mx != null) ? (_nx - _mx) * NM_M           // else from gear stations
-                 : 15;
-      setState({ pushbackTo: capturePushback(S.taxiRoute, S.lat, S.lon, S.hdg, _wbM, _noseFwdM) });
-    }
-    const path = S.pushbackTo;
-    if (path) {
-      const PB_DELAY = 6000;                              // wait for the bridge to clear
-      const PB_DUR = Math.max(12000, Math.min(45000, path.len * 250));   // pace by main-gear travel
-      let p = (((S.time ?? 0) - S.pushbackStart) * 1000 - PB_DELAY) / PB_DUR;   // sim time — pause holds the push (until 2026-12-13 the wall clock)
-      p = Math.max(0, Math.min(1, p));
-      if (p > 0) {
-        const pose = pushbackPose(path, p);
-        pbLat = pose.lat; pbLon = pose.lon; pbHdg = pose.hdg;
-        pbPatch = { hdgT: pose.hdgT };                    // nose-wheel steering: straight on the back leg, into the turn
-        if (p >= 1) pbPatch.pushbackDone = true;          // motion complete → release to normal taxi physics
-      }
-    }
-  }
+  /* ── Pushback (core/pushback.js): while the tug pushes, it sets the pose ── */
+  const { lat: pbLat, lon: pbLon, hdg: pbHdg, patch: pbPatch } = pushbackStep(ac, { lat: newLat, lon: newLon, hdg: newHdg });
 
   /* gs: kt over the ground; gsFor: the IAS a ground-roll frame went with — the next frame carries S.gs on (else derived again) */
   setState({ alt: newAlt, spd: newSpd, gs: gsOut, gsFor: newGs != null ? newSpd : null, hdg: pbHdg, pitch: newPitch, roll: newRoll,
@@ -700,21 +580,3 @@ export function resetPhysics() {
 }
 onMissionReset(resetPhysics);
 
-/* ── Helpers ── */
-function _getWind() {
-  const w = S.mission?.weather;
-  if (!w) return { dir: 0, spd: 0, turbulence: 0 };
-  const src = w.source === 'manual' ? w.manual
-            : w.source === 'live'   ? S.metar
-            : w.fallback;
-  if (!src) return { dir: 0, spd: 0, turbulence: 0 };
-  /* Sanitise to finite numbers — a live METAR carries non-numeric fields (wdir "VRB" for
-     variable wind, nulls), and `?? 0` lets them through, so "VRB"*DEG = NaN poisoned the
-     wind → ground velocity → lat/lon went NaN (black terrain, frozen map). */
-  const num = (v) => { const n = +v; return Number.isFinite(n) ? n : 0; };
-  return {
-    dir:        num(src.wdir ?? src.wind),
-    spd:        num(src.wspd),
-    turbulence: num(src.turbulence),
-  };
-}
