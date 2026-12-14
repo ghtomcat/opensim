@@ -9,11 +9,7 @@ import { bbEvent } from './blackbox.js';
 import { setEngineFactor, engineAvailable, throttle as setThrottle } from './engine.js';
 import { pushbackStep } from './pushback.js';
 import { fmaFor } from './fma.js';
-import { lnavTargetHeading } from './lnav.js';
-import { vnavTargetAlt } from './vnav.js';
-import { indicatedAlt } from './baro.js';
 import { machOf, densityRatio } from './airdata.js';
-import { trimAoADeg } from './trim.js';
 import { maxThrustN, ratedThrustN, engineSpec } from './engine-thrust.js';
 import { flapCoeffs, aero, groundSpoiler, wheelFriction, pitchStep, flightPathRates } from './forces.js';
 import { vr as takeoffVr } from './takeoff-perf.js';
@@ -29,9 +25,8 @@ import { reverserAuto } from './thrust.js';
 import { fieldElevation } from './ground-ref.js';
 import { ilsStep } from './ils.js';
 import { vacateCheck } from './taxi.js';
+import { autopilotStep } from './autopilot.js';
 
-let _apVsCmd     = null;   // rate-limited AP vertical-speed command — eases the descent in (no step → no VS spike)
-let _vsRefAlt    = null;   // moving reference altitude for selected V/S mode (position feedback → no porpoising)
 
 const DEG = Math.PI / 180;
 
@@ -160,76 +155,11 @@ export function tickPhysics(dt) {
     /* ── Angular inertia — roll and pitch rates have momentum ── */
     const maxRollRate  = ac.handling?.rollRate  ?? 30;   // deg/s
 
-    /* AP lateral channel — when engaged in flight the autopilot banks toward a target heading:
-       captured localizer > managed NAV (LNAV) > selected FCU bug. */
-    let apBank = null;
-    if (S.ap && !onGround) {
-      let tgtHdg = locCap ? _locTgtHdg : (S.navManaged ? lnavTargetHeading() : null);
-      if (tgtHdg == null) tgtHdg = S.hdgT;                     // fall back to selected HDG (or if no route)
-      if (tgtHdg != null) {
-        const e = ((tgtHdg - S.hdg + 540) % 360) - 180;        // shortest heading error
-        apBank = Math.max(-25, Math.min(25, e * 1.2));         // proportional, AP bank limit 25°
-      }
-    }
-
-    /* AP vertical channel — when engaged in flight the autopilot pitches to capture and hold
-       a target altitude: managed VNAV flies the flight-plan profile, else it holds the FCU
-       altitude. Outer loop alt→VS (eased near capture), inner loop VS→flight-path-angle→pitch. */
-    let apPitch = null;
-    if (S.ap && !onGround) {
-      const horizFpm = Math.max(120, tas_ms * 196.85);                          // TRUE airspeed → ft/min (IAS understated the path angle up high → over-steep VS)
-      /* Captured glideslope: feed-forward the nominal 3° rate so the aircraft tracks the beam
-         without lag, plus a gentle pull toward it. Pure proportional on a moving target either
-         lags high or oscillates (phugoid); the feed-forward fixes both. */
-      let cmdVSraw;
-      if (gsCap) {
-        const gsRate = -horizFpm * 0.05241;                                    // nominal 3° descent rate at this TAS
-        const aglFt  = S.alt - (S.mission?.arrival?.elevation ?? 0);
-        if (aglFt < 40) {                                                      // FLARE — ease the sink to a gentle touchdown (else it hits at the full GS rate → hard-landing crash)
-          const f = Math.max(0, aglFt / 40);
-          cmdVSraw = gsRate * f - 130 * (1 - f);                               // GS rate at 40 ft → ~-130 fpm at the ground
-        } else {
-          cmdVSraw = Math.max(-1400, Math.min(500, gsRate + (_gsAlt - S.alt) * 5));   // gentler deviation pull + tighter sink clamp → no violent dive recovering a flap balloon
-        }
-      } else {
-        const altTgt = S.altManaged ? vnavTargetAlt() : S.altT;
-        const altErr = altTgt - indicatedAlt(S.alt);                               // FCU target is indicated (baro)
-        if (S.vsSelected && !S.altManaged) {
-          /* Selected V/S — fly the dialled rate via a moving reference altitude. Feed-forward
-             vsT plus a pull toward the reference (which advances at exactly vsT) gives the same
-             position feedback that keeps ALT hold from porpoising. Capture the FCU altitude
-             when the reference reaches it; dialling away from it just flies on. */
-          const indA = indicatedAlt(S.alt);
-          if (_vsRefAlt == null) _vsRefAlt = indA;
-          _vsRefAlt += S.vsT * dt / 60;
-          const reached = S.vsT <= 0 ? _vsRefAlt <= altTgt : _vsRefAlt >= altTgt;
-          if (reached) {
-            setState({ vsSelected: false });  _vsRefAlt = null;                     // ALT* capture
-            cmdVSraw = Math.max(-1800, Math.min(1800, altErr * 3));
-          } else {
-            cmdVSraw = Math.max(-2000, Math.min(2000, S.vsT + (_vsRefAlt - indA) * 2));
-          }
-        } else {
-          if (_vsRefAlt != null) _vsRefAlt = null;                                  // left V/S → drop the reference
-          cmdVSraw = Math.max(-1800, Math.min(1800, altErr * 3));                   // gentle gain → flares ~600 ft out
-        }
-      }
-      if (_apVsCmd == null || onGround) _apVsCmd = S.vs ?? 0;
-      const vsStep   = 550 * dt;                                                 // ease the command in (~3 s to full rate) so the descent doesn't step → no spike
-      _apVsCmd = Math.max(_apVsCmd - vsStep, Math.min(_apVsCmd + vsStep, cmdVSraw));
-      const cmdVS    = _apVsCmd;
-      const gammaDeg = Math.asin(Math.max(-0.3, Math.min(0.3, cmdVS / horizFpm))) * 180 / Math.PI;
-      const vsErr    = cmdVS - (S.vs ?? 0);                                     // close the loop on actual VS — the ramp keeps the start small, so damping can be firm
-      /* Trim AoA from the lift the wing actually needs at this speed — a fixed 2.5° held at
-         cruise but badly under-trimmed on a slow approach (a heavy jet needs ~10° at Vapp),
-         so the AP sank through the glideslope. Derive it from CL = W/(q·S). */
-      const trimAoA  = trimAoADeg(ac, q, _dCL0f);                              // core/trim.js — the smoothed flap camber lift → less AoA at a given CL
-      const _aglP    = S.alt - (S.mission?.arrival?.elevation ?? 0);
-      const _flaring = gsCap && _aglP < 50;
-      const _vsGain  = _flaring ? 0.0045 : 0.0032;                            // flare — arrest the sink, but capped so the camber lift doesn't balloon it
-      apPitch = Math.max(-8, Math.min(16, gammaDeg + trimAoA + vsErr * _vsGain));
-      if (_flaring) apPitch = Math.max(trimAoA - 1.0, Math.min(apPitch, trimAoA + 4));   // flare: a touch below level..+4° — gentle settle (ground effect cushions), no balloon
-    }
+    /* The autopilot (core/autopilot.js) — engaged in flight it commands the bank and the pitch; null = the stick's */
+    const _ap = autopilotStep(ac, S, { dt, onGround, tasMs: tas_ms, q, dCL0: _dCL0f,
+                                       ils: { locCap, gsCap, locTgtHdg: _locTgtHdg, gsAlt: _gsAlt } });
+    if (_ap.patch) setState(_ap.patch);                          // the V/S mode's altitude capture
+    const apBank = _ap.bank, apPitch = _ap.pitch;
 
     /* On ground: snap back to level; in flight: fight inertia (AP overrides the stick). On the wheels the nose gear holds
        the ground attitude (0° — the sim's for every aircraft): below VR the nose stays down, above it the pilot can only
@@ -514,12 +444,10 @@ export function tickPhysics(dt) {
 }
 
 /* The state kept between frames starts fresh with each mission — until 2026-12-13 nothing called this, and the
-   smoothed flaps, the AP's eased V/S command and its V/S reference followed into the next mission (an A350 approach
-   at flaps 3, then the A220's FL350 start: flaps 3 in the aero, +110 ft and −10 kt in its first 10 s) */
+   smoothed flaps (and the AP's state, core/autopilot.js now) followed into the next mission (an A350 approach at
+   flaps 3, then the A220's FL350 start: flaps 3 in the aero, +110 ft and −10 kt in its first 10 s) */
 export function resetPhysics() {
   _flapActual = null;   // re-seeded from the mission's flap setting on the next tick
-  _apVsCmd    = null;
-  _vsRefAlt   = null;
 }
 onMissionReset(resetPhysics);
 
