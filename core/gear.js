@@ -51,5 +51,6 @@ export function gearAnimStep(ac, st, dt) {
   const gearTarget = st.gear ? 1 : 0;
   const gearCur    = st.gearAnim ?? gearTarget;
   const gearDelta  = dt / GEAR_TIME;
+  if (gearCur === gearTarget) return { gearAnim: gearTarget };   // there: it stays (before, down stepped back each tick — 1 ↔ 0.9986)
   return { gearAnim: gearTarget > gearCur ? Math.min(1, gearCur + gearDelta) : Math.max(0, gearCur - gearDelta) };
 }
