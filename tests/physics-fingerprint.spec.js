@@ -54,6 +54,20 @@ const SCENARIOS = {
     run(420, s => { if (landedAt == null && s.wow) landedAt = s.time; return landedAt != null && s.time > landedAt + 20; });
   } },
 
+  /* A350, LSZH 14: the same approach, then below 20 kt over the ground off the runway to the right — the runway-vacate
+     detection. The nosewheel's steering self-centres without a key (core/input.js), so it is held every frame */
+  'a350-vacate': { mission: 'lszh-approach', fly: ({ run, set, S }) => {
+    set({ paused: false, gear: true, flaps: S().aircraft.flaps.length - 1 });
+    let phase = 0, stopAt = null;
+    run(420, s => {
+      if (phase === 0 && s.wow) phase = 1;
+      if (phase === 1 && s.gs != null && s.gs < 20) { phase = 2; set({ autobrake: 'OFF', braking: false, speedBrake: 0, lever: 0.07 }); }
+      if (phase === 2) set({ steer: 0.6 });
+      if (stopAt == null && s.vacated) stopAt = s.time + 10;
+      return stopAt != null && s.time > stopAt;
+    });
+  } },
+
   /* C172, LSZF: full power, 8° pitch — the light aircraft's ground roll, the lift-off, the climb, the prop thrust */
   'c172-climb': { mission: 'lszf-pattern', fly: ({ run, set }) => {
     set({ paused: false, parkBrake: false, engineState: 'running', enginePower: 1, magnetos: 'BOTH', lever: 1, pitchT: 8 });

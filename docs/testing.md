@@ -53,7 +53,7 @@ Review the JSON diff afterwards before committing it.
 
 ### Physics fingerprints
 
-`tests/physics-fingerprint.spec.js` flies nine scenarios (the 777's takeoff, rollout and engine failure; the A350's ILS approach and a hard-landing crash; the C172's climb; the A220's selected V/S; the Bf 109's cooling; the E190's pushback) and compares the flight state every 2 s, bit for bit, with the traces in `tests/fingerprints/`. It is the net for a change to `core/physics.js` that must not change the behaviour — a refactor passes it unchanged. A failure names the first moved value (sample, time, field). A deliberate model change records the traces again, and its commit says why they moved:
+`tests/physics-fingerprint.spec.js` flies ten scenarios (the 777's takeoff, rollout and engine failure; the A350's ILS approach, its turn off the runway (the vacate detection) and a hard-landing crash; the C172's climb; the A220's selected V/S; the Bf 109's cooling; the E190's pushback) and compares the flight state every 2 s, bit for bit, with the traces in `tests/fingerprints/`. It is the net for a change to `core/physics.js` that must not change the behaviour — a refactor passes it unchanged. A failure names the first moved value (sample, time, field). A deliberate model change records the traces again, and its commit says why they moved:
 
 ```bash
 UPDATE_FINGERPRINTS=1 npx playwright test tests/physics-fingerprint.spec.js
