@@ -467,7 +467,9 @@
   "performance": {
     "mass": 220000, "wingArea": 436.8,
     "CL_0": 0.2, "CL_alpha": 4.5, "CL_max": 2.0, "CD_0": 0.018, "inducedK": 0.034,
-    "takeoffFlaps": 1, "muRoll": 0.02, "muBrake": 0.4, "gearDrag": 0.012
+    "takeoffFlaps": 1, "muRoll": 0.02, "muBrake": 0.4, "gearDrag": 0.012,
+    "liftoffPitchDeg": 8.5,
+    "liftoffPitchSource": "Decided with Markus (2026-12-14): inside Boeing's 777 FCTM liftoff band, 8–10° (sources/boeing-carbaugh-2006-tail-strikes-gusty-winds.pdf, 'Takeoff and Initial Climb'), below the tail strike's 8.8° (contactLimits) with 0.3° margin. The field length at sea level, 15 °C, 220 t: 1,854 m against the ACAP chart's ~1,800 m (+3 %; at 10° it was 1,697, −6 %; 9° fits best, 1,790 — but strikes; the real -300ER's semi-levered gear lets it lift off higher, not modelled)."
   },
   "nose": {
     "tipX": 0.025,

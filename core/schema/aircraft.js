@@ -118,6 +118,7 @@ const performance = object({
   mass: num, wingArea: num, wingSpan: num, Vr: num,
   thrustMax: num,   // N, all engines — a turbofan with its own engine file takes the file's (core/engine-thrust.js)
   takeoffFlaps: num,   // transport category: the takeoff flap stage (index into flaps) — VR, V2 computed by core/takeoff-perf.js instead of a fixed Vr
+  liftoffPitchDeg: num, liftoffPitchSource: str,   // the type's liftoff attitude (° — below its tail-strike attitude); default 10 (core/takeoff-perf.js)
   CL_0: num, CL_alpha: num, CL_max: num, CD_0: num, inducedK: num,
   gearDrag: num, coolFlapDrag: num, muRoll: num, muBrake: num, muSide: num,
   /* rockets */

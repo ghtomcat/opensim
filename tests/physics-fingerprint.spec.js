@@ -25,7 +25,7 @@ const SCENARIOS = {
   /* 777, WSSS 20C: full thrust, rotate at VR (the physics' gate), climb out — the ground roll, the rotation, the
      lift-off hand-over, the flight-path model, the gear */
   'b777-takeoff': { mission: 'singapore-london', fly: ({ run, set }) => {
-    set({ paused: false, lever: 1, athr: false, parkBrake: false, pitchT: 10 });
+    set({ paused: false, lever: 1, athr: false, parkBrake: false, pitchT: 8.5 });   // the 777's liftoff attitude (performance.liftoffPitchDeg)
     let gearUp = false;
     run(80, s => { if (!gearUp && !s.wow && s.alt > 200) { gearUp = true; set({ gear: false }); } });
   } },
@@ -40,7 +40,7 @@ const SCENARIOS = {
   /* 777, ENG 1 fails at 130 kt on the takeoff roll, TAC on, continued — the per-engine thrust, the ground and the
      flight yaw steps, TAC's rudder, the windmilling drag */
   'b777-engine-failure': { mission: 'singapore-london', fly: ({ run, set, fail }) => {
-    set({ paused: false, lever: 1, athr: false, parkBrake: false, pitchT: 10 });
+    set({ paused: false, lever: 1, athr: false, parkBrake: false, pitchT: 8.5 });   // the 777's liftoff attitude (performance.liftoffPitchDeg)
     let failed = false;
     run(70, s => { if (!failed && s.spd >= 130) { failed = true; fail(); } });
   } },

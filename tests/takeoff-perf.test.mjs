@@ -31,10 +31,19 @@ test('the speeds are in order: VS < VR < VLOF < V2, and V2 ≥ 1.13 VS', () => {
   }
 });
 
-test('the 777 at 220 t, flaps 5: VR in the 140s — the speed its physics lifts off from (probed 2026-11-24)', () => {
+test('the 777 at 220 t, flaps 5, lifting off at its 8.5°: VR in the low 150s (at the former 10°: 144)', () => {
   const s = takeoffSpeeds(ac('b777-300er'));
-  assert.ok(s.vr > 138 && s.vr < 150, `VR ${s.vr}`);
-  assert.ok(s.v2 > 150 && s.v2 < 165, `V2 ${s.v2}`);
+  assert.ok(s.vr > 148 && s.vr < 156, `VR ${s.vr}`);
+  assert.ok(s.v2 > 160 && s.v2 < 172, `V2 ${s.v2}`);
+});
+
+test('every type lifts off below its tail-strike attitude (performance.liftoffPitchDeg, else 10°, < contactLimits)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const { liftoffPitchDeg } = await import('../core/takeoff-perf.js');
+  for (const f of readdirSync(new URL('../aircraft/', import.meta.url)).filter(f => f.endsWith('.json'))) {
+    const a = ac(f.replace(/\.json$/, '')), lim = a.contactLimits?.tailStrikeDeg;
+    if (lim != null && a.performance?.takeoffFlaps != null) assert.ok(liftoffPitchDeg(a) < lim, `${a.id}: ${liftoffPitchDeg(a)}° ≥ ${lim}°`);
+  }
 });
 
 test('the A340 at 200 t, CONF 2: VR near the crews\' 130 kt (PPRuNe, 2010) — within 6 kt', () => {

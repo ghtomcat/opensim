@@ -29,7 +29,7 @@
            ≥ 1.1 VMCA (25.107(b)(3)).
    ═══════════════════════════════════════════════════════════════ */
 
-import { takeoffSpeeds } from './takeoff-perf.js';
+import { takeoffSpeeds, liftoffPitchDeg } from './takeoff-perf.js';
 import { goAllEngines, goEngineOut, stopEngineOut, stopAllEngines, RECOGNITION_S } from './takeoff-distance.js';
 import { yawModel, vmcQ } from './yaw.js';
 import { maxThrustN } from './engine-thrust.js';
@@ -74,7 +74,7 @@ export function vmca(ac, o) {
 export function takeoffPerformance(ac, o) {
   const sp = takeoffSpeeds(ac);
   if (sp?.flaps == null) return null;                                 // a handbook Vr — not computed
-  const base = { flapIdx: sp.flaps, vrKt: sp.vr, pitchDeg: o.pitchDeg ?? 10, fieldFt: o.fieldFt ?? 0, air: o.air ?? {},
+  const base = { flapIdx: sp.flaps, vrKt: sp.vr, pitchDeg: o.pitchDeg ?? liftoffPitchDeg(ac), fieldFt: o.fieldFt ?? 0, air: o.air ?? {},
                  headwindKt: o.headwindKt ?? 0, massKg: o.massKg };
   const vMcg = vmcg(ac, base), vMca = vmca(ac, base);
   const asd = (vef) => {

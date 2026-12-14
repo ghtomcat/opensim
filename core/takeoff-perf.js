@@ -28,6 +28,8 @@ import { S } from './state.js';
 import { RUNWAYS } from '../data/runways-data.js';
 
 export const LIFTOFF_PITCH_DEG = 10;   // the attitude at liftoff — airliners lift off at ~8–11° (tail-strike margin)
+/** The type's liftoff attitude (performance.liftoffPitchDeg — below its tail-strike attitude), else the default 10°. */
+export const liftoffPitchDeg = (ac) => ac?.performance?.liftoffPitchDeg ?? LIFTOFF_PITCH_DEG;
 export const ROTATION_KT       = 10;   // VR → VLOF in the sim's rotation
 const RHO0 = 1.225, G = 9.81, KT = 0.5144;
 
@@ -51,7 +53,7 @@ export function takeoffSpeeds(ac = S.aircraft) {
   const W    = p.mass * G;
   const vAt  = cl => Math.sqrt(2 * W / (RHO0 * p.wingArea * cl)) / KT;     // kt at which CL carries the weight (ρ₀ → IAS)
   const vs   = vAt((p.CL_max ?? 1.9) + (flap.dCL_max ?? 0));
-  const clLo = (p.CL_0 ?? 0.2) + (flap.dCL_0 ?? 0) + (p.CL_alpha ?? 5.0) * LIFTOFF_PITCH_DEG * Math.PI / 180;
+  const clLo = (p.CL_0 ?? 0.2) + (flap.dCL_0 ?? 0) + (p.CL_alpha ?? 5.0) * liftoffPitchDeg(ac) * Math.PI / 180;
   const vlof = vAt(Math.min(clLo, (p.CL_max ?? 1.9) + (flap.dCL_max ?? 0)));
   const vr   = vlof - ROTATION_KT;
   const v2   = Math.max(1.13 * vs, vlof + 5);

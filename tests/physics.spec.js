@@ -508,7 +508,7 @@ test('a hot day: the 777 runs ~7 % further at 40 °C than at 15 °C, lifting off
     return page.evaluate((temp) => {
       const m = window.simGetState().metar ?? {};
       window.simSetState({ metar: { ...m, temp, wspd: 0, wdir: 0, altim: 1013 }, paused: false, engineState: 'running', enginePower: 1,
-                           lever: 1, parkBrake: false, braking: false, athr: false, pitchT: 10, flaps: 1, prevFlaps: 1 });
+                           lever: 1, parkBrake: false, braking: false, athr: false, pitchT: 8.5, flaps: 1, prevFlaps: 1 });
       const s0 = window.simGetState(), R = Math.PI / 180;
       for (let i = 0; i < 90 * 60; i++) {
         window.simStep(1);
@@ -542,7 +542,7 @@ test('the wind on the takeoff roll: a 15 kt headwind reads 15 kt standing still 
       window.simStep(60);
       const rest = window.simGetState().spd;
       window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, parkBrake: false, braking: false,
-                           athr: false, pitchT: 10, flaps: 1, prevFlaps: 1 });
+                           athr: false, pitchT: 8.5, flaps: 1, prevFlaps: 1 });
       const a = window.simGetState(), R = Math.PI / 180;
       for (let i = 0; i < 90 * 60; i++) {
         window.simStep(1);
@@ -655,7 +655,7 @@ test('a rejected takeoff at 140 kt: the reverser shortens the stop, not lengthen
       const s0 = window.simGetState(); s0.aircraft.engine.thrustReverser = rev;
       const wx = { wdir: 0, wspd: 0, temp: 15, altim: 1013.25, turbulence: 0 };
       window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', manual: wx } }, metar: wx });
-      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, athr: false, parkBrake: true, flaps: 1, pitchT: 10 });
+      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, athr: false, parkBrake: true, flaps: 1, pitchT: 8.5 });
       window.simStep(60 * 60);
       const a = window.simGetState(), R = Math.PI / 180; let acted = false;
       window.simSetState({ parkBrake: false });

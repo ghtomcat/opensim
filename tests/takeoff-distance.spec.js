@@ -25,7 +25,7 @@ for (const c of CASES) {
       if (c.stop != null) ac.engine.thrustReverser = false;
       const wx = { wdir: 0, wspd: 0, temp: 15, altim: 1013.25, turbulence: 0 };
       window.simSetState({ mission: { ...s0.mission, weather: { source: 'manual', icao: s0.mission.departure.icao, manual: wx } }, metar: wx });
-      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, athr: false, parkBrake: true, flaps: sp.flaps, pitchT: 10 });
+      window.simSetState({ paused: false, engineState: 'running', enginePower: 1, lever: 1, athr: false, parkBrake: true, flaps: sp.flaps, pitchT: 8.5 });
       window.simStep(60 * 60);                                         // the flaps settled, the thrust set
       const s1 = window.simGetState(), R = Math.PI / 180;
       const d = s => 2 * 6371000 * Math.asin(Math.sqrt(Math.sin((s.lat - s1.lat) * R / 2) ** 2 + Math.cos(s1.lat * R) * Math.cos(s.lat * R) * Math.sin((s.lon - s1.lon) * R / 2) ** 2));
@@ -42,7 +42,7 @@ for (const c of CASES) {
         window.simStep(1);
       }
       const air = { mission: window.simGetState().mission, metar: window.simGetState().metar };
-      const o = { flapIdx: sp.flaps, vrKt: sp.vr, pitchDeg: 10, fieldFt: s1.alt, air, headwindKt: 0 };
+      const o = { flapIdx: sp.flaps, vrKt: sp.vr, pitchDeg: 8.5, fieldFt: s1.alt, air, headwindKt: 0 };
       const calc = c.stop === 'fail' ? td.stopEngineOut(ac, o, c.vef) : typeof c.stop === 'number' ? td.stopAllEngines(ac, o, c.stop)
                  : c.vef != null ? td.goEngineOut(ac, o, c.vef) : td.goAllEngines(ac, o);
       return { sim, calc };
