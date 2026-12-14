@@ -11,7 +11,6 @@ import { pushbackStep } from './pushback.js';
 import { fmaFor } from './fma.js';
 import { lnavTargetHeading } from './lnav.js';
 import { vnavTargetAlt } from './vnav.js';
-import { runwayThreshold } from './mission-start.js';
 import { indicatedAlt } from './baro.js';
 import { machOf, densityRatio } from './airdata.js';
 import { trimAoADeg } from './trim.js';
@@ -27,15 +26,9 @@ import { coolantStep } from './cooling.js';
 import { gearAnimStep } from './gear.js';
 import { spoilersAuto } from './flaps.js';
 import { reverserAuto } from './thrust.js';
-
-const _DEG = Math.PI / 180;
-const _gcNm = (aLat, aLon, bLat, bLon) => {
-  const p1 = aLat*_DEG, p2 = bLat*_DEG, dp = (bLat-aLat)*_DEG, dl = (bLon-aLon)*_DEG;
-  const h = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
-  return 2 * 3440.065 * Math.asin(Math.min(1, Math.sqrt(h)));
-};
-const _brgDeg = (aLat, aLon, bLat, bLon) =>
-  ((Math.atan2((bLon-aLon)*Math.cos(aLat*_DEG), bLat-aLat) * 180/Math.PI) + 360) % 360;
+import { fieldElevation } from './ground-ref.js';
+import { ilsStep } from './ils.js';
+import { vacateCheck } from './taxi.js';
 
 let _apVsCmd     = null;   // rate-limited AP vertical-speed command — eases the descent in (no step → no VS spike)
 let _vsRefAlt    = null;   // moving reference altitude for selected V/S mode (position feedback → no porpoising)
@@ -44,25 +37,13 @@ const DEG = Math.PI / 180;
 
 let _flapActual    = null;     // smoothed flap position (the AERO ramps to the selected stage over ~9 s/stage)
 
-const APPROACH_FLOOR = 4800;   // ft — activate ILS tracking below this
-
 export function tickPhysics(dt) {
   const ac = S.aircraft;
   if (!ac || S.paused || S.crashed) return;
   if (!ac.envelope || !ac.manualControl) return;  // non-flight vehicles (robot-arm, robot-dog, etc.) and stubs (dc8)
 
-  /* Ground-elevation reference — the field the aircraft is AT, chosen by the NEARER airport.
-     On an arrival the departure field (e.g. KBZN 4473 ft) must NOT be the ground, or the aircraft
-     "lands" in mid-air over a high-elevation departure and the AP shuts off / it can't descend.
-     Falls back to departure ?? arrival when a runway can't be resolved. */
-  const _dep = S.mission?.departure, _arr = S.mission?.arrival;
-  let _grdElev = _dep?.elevation ?? _arr?.elevation ?? S.aircraft.situations?.[0]?.alt ?? 0;
-  if (_dep?.elevation != null && _arr?.elevation != null && S.lat != null) {
-    const _dt = runwayThreshold(_dep.icao, _dep.runway), _at = runwayThreshold(_arr.icao, _arr.runway);
-    if (_dt && _at)
-      _grdElev = _gcNm(_at.thr[0], _at.thr[1], S.lat, S.lon) < _gcNm(_dt.thr[0], _dt.thr[1], S.lat, S.lon)
-               ? _arr.elevation : _dep.elevation;
-  }
+  /* The ground — the nearer airport's field elevation (core/ground-ref.js) */
+  const _grdElev = fieldElevation(S);
 
   /* Throttle-at-idle: the power (thrust) levers (spdT is the A/THR selected speed, not the throttle) — a turbofan's
      IDLE detent within 0.05. Used for auto-brake / reverser / speedbrake. */
@@ -81,51 +62,13 @@ export function tickPhysics(dt) {
      this tick. The thrust below reads S.n1.
      ────────────────────────────────────────────────────────────────────── */
 
-  /* ── ILS approach — real LOC/GS deviations from the runway threshold, with capture. Computed
-     once (outside the flight branches) so both the AP coupling and the PFD needles read it.
-     Once captured the AP couples: bank tracks the localizer, pitch flies the glideslope. ── */
-  let locCap = S.locCaptured ?? false, gsCap = S.gsCaptured ?? false;
-  let ilsLocNow = S.ilsLoc, ilsGsNow = S.ilsGs, _locTgtHdg = null, _gsAlt = null;
-  const _ils = S.mission?.arrival?.ils;
-  if (_ils && !S.wow) {
-    const _rw = runwayThreshold(S.mission.arrival.icao, S.mission.arrival.runway);
-    if (_rw) {
-      const crs    = _rw.hdg ?? _ils.course;                    // the runway's TRUE bearing — the published course is magnetic (~4° off → off the centerline)
-      const dNm    = _gcNm(_rw.thr[0], _rw.thr[1], S.lat, S.lon);
-      const angOff = ((_brgDeg(_rw.thr[0], _rw.thr[1], S.lat, S.lon) - (crs + 180) + 540) % 360) - 180;  // ° off centerline (+ = right)
-      const hdgOff = ((S.hdg - crs + 540) % 360) - 180;
-      const _along = dNm * Math.cos(angOff * Math.PI / 180);   // signed along-track to the threshold — negative once past it
-      if (dNm < 30 && Math.abs(hdgOff) < 90) {                  // inbound and within range
-        ilsLocNow = Math.max(-2.5, Math.min(2.5, angOff));      // localizer dots (~1 dot/°)
-        _gsAlt    = (S.mission.arrival.elevation ?? 0) + 50 + _along * 318;   // 3° glideslope, 50 ft threshold crossing → aims ~300 m past the threshold (TDZ), keeps descending past it
-        ilsGsNow  = Math.max(-2.5, Math.min(2.5, (S.alt - _gsAlt) / 80));   // + = above the slope
-        if (!locCap && Math.abs(ilsLocNow) < 1.5 && Math.abs(hdgOff) < 35 && dNm < 18) locCap = true;
-        if (locCap && !gsCap && ilsGsNow < 0.4 && ilsGsNow > -1.8) gsCap = true;
-        if (locCap) {                                           // crab toward the centerline → null deviation flies the course
-          const aglNow = S.alt - (S.mission.arrival.elevation ?? 0);
-          _locTgtHdg = (aglNow < 150) ? crs                     // near the ground the localizer is over-sensitive → just hold the runway heading (align)
-                                      : crs + Math.max(-12, Math.min(12, ilsLocNow * 8));
-        }
-      }
-    }
-  }
-  if (!_ils || S.wow) { locCap = false; gsCap = false; }
+  /* ── ILS (core/ils.js) — the LOC/GS deviations and capture, once for the AP coupling and the PFD needles ── */
+  const _ilsNow = ilsStep(S);
+  const locCap = _ilsNow.locCap, gsCap = _ilsNow.gsCap, _locTgtHdg = _ilsNow.locTgtHdg, _gsAlt = _ilsNow.gsAlt;
 
-  /* ── Vacate detection: the aircraft has left the landing runway. Latches true once we're on the
-     ground at taxi speed AND laterally clear of the runway surface (cross-track beyond the
-     half-width + a shoulder margin) — i.e. we've turned off onto an exit. This is the trigger
-     that unlocks the "request taxi to gate" call. Records where we left, as the routing start. ── */
-  if (!S.vacated && S.wow && S.mission?.arrival?.runway) {
-    const _vrw = runwayThreshold(S.mission.arrival.icao, S.mission.arrival.runway);
-    if (_vrw) {
-      const dNm  = _gcNm(_vrw.thr[0], _vrw.thr[1], S.lat, S.lon);
-      const aOff = (((_brgDeg(_vrw.thr[0], _vrw.thr[1], S.lat, S.lon) - (_vrw.hdg + 180) + 540) % 360) - 180) * Math.PI / 180;
-      const xtkM = Math.abs(dNm * 1852 * Math.sin(aOff));          // perpendicular distance from the centerline (m)
-      const halfW = (_vrw.widthM ?? 45) / 2;
-      if ((S.spd ?? 0) < 40 && xtkM > halfW + 6)                   // slow + just clear of the runway edge (+6 m)
-        setState({ vacated: true, vacateAt: { lat: S.lat, lon: S.lon } });
-    }
-  }
+  /* ── Vacate detection (core/taxi.js) — off the landing runway at taxi speed: the taxi-in trigger ── */
+  const _vacate = vacateCheck(S);
+  if (_vacate) setState(_vacate);
 
   /* ── Wind ── (up here: the ground roll reads its component along the nose — the airspeed standing still) */
   const wx = windNow();                       // core/wind.js
@@ -494,9 +437,9 @@ export function tickPhysics(dt) {
 
   }
 
-  /* ── ILS needles — the geometric LOC/GS computed at the top (display value) ── */
-  const ilsLoc = ilsLocNow;
-  const ilsGs  = ilsGsNow;
+  /* ── ILS needles — the geometric LOC/GS from the top (display value) ── */
+  const ilsLoc = _ilsNow.loc;
+  const ilsGs  = _ilsNow.gs;
 
   /* ── FMA ── (core/fma.js) the glass airliners'; the other panels have none — S.fma stays as it is ── */
   const fma = fmaFor(ac, S, { wow: newWow, vs, alt: newAlt, fieldElev: _grdElev, locCap, gsCap }) ?? S.fma;

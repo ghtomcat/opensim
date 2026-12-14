@@ -18,7 +18,8 @@ import { S, setState } from './state.js';
 import { RUNWAYS } from '../data/runways-data.js';
 import { getTaxiGraph, routeTaxi, routeTaxiToRunway, nearestStand } from './taxi-graph.js';
 import { onMissionReset } from './lifecycle.js';
-import { resolveStart } from './mission-start.js';
+import { resolveStart, runwayThreshold } from './mission-start.js';
+import { runwayOffset } from './ground-ref.js';
 
 let _from = null, _key = null, _route = null;   // last route: start point, 'ICAO|goal' key
 
@@ -135,4 +136,19 @@ export function tickTaxi() {
                                 rwy: isArr ? null : goal.rwy, at: _route.intersection ?? null, gate: isArr ? (S.arrivalGate?.ref ?? null) : null } });
   }
   if (S.taxiRoute !== _route) setState({ taxiRoute: _route });
+}
+
+/* ── Vacate detection (core/physics.js calls it each tick): the aircraft has left the landing runway. Latches true once
+   it's on the ground at taxi speed AND laterally clear of the runway surface (cross-track beyond the half-width + a
+   shoulder margin) — i.e. it turned off onto an exit. The trigger that unlocks the "request taxi to gate" call; records
+   where it left, as the routing start. vacateCheck(st) → the patch, or null ── */
+export function vacateCheck(st) {
+  if (st.vacated || !st.wow || !st.mission?.arrival?.runway) return null;
+  const _vrw = runwayThreshold(st.mission.arrival.icao, st.mission.arrival.runway);
+  if (!_vrw) return null;
+  const { xtkM } = runwayOffset(_vrw, _vrw.hdg, st.lat, st.lon);   // perpendicular distance from the centerline (m)
+  const halfW = (_vrw.widthM ?? 45) / 2;
+  if ((st.spd ?? 0) < 40 && xtkM > halfW + 6)                        // slow + just clear of the runway edge (+6 m)
+    return { vacated: true, vacateAt: { lat: st.lat, lon: st.lon } };
+  return null;
 }
