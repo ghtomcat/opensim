@@ -1136,11 +1136,16 @@ The autopilot (§7.2) has a selected and a managed source per axis:
 |---|---|---|---|
 | Lateral | `hdgT` (heading bug) | `navManaged` → LNAV: heading to the active waypoint; sequences when the fix is passed or within a speed-based turn lead (`S.flightPlan.activeIdx`) | `core/lnav.js` |
 | Vertical | `altT` (FCU altitude), V/S | `altManaged` → VNAV: a ~3° geometric descent path built backward from the runway through the altitude constraints, giving TOD and a predicted altitude per fix, never above the flight's cruise level (`flightCruise()`); never below the cleared `altT` (pull the altitude down to start the descent) | `core/vnav.js` |
-| Speed | `spdT` (kt), or `machT` when `spdMach` — the FCU's SPD/MACH pushbutton switches the selected target's unit, converted at the present altitude (only the pilot switches — no changeover by itself in selected speed); the A/THR holds the Mach's IAS (`selectedSpeedKt()`, `core/fcu.js`), its mode MACH; the PFD shows the Mach under the speed tape above M .50 | `spdManaged` → interpolates `envelope.spdProfile` by height above the destination, bounded by the IAS of the flight's cruise Mach (the mission's `cruise.mach`, else `envelope.cruiseMach` — `flightCruise()`) at the altitude (`iasOfMach`, `core/airdata.js`) — the crossover: 250 kt below FL100, the profile's IAS above, the cruise Mach from where they meet; binds upcoming speed constraints within a look-ahead; turbofans only. The A/THR's FMA mode is MACH while the cruise Mach binds, else SPEED | `core/managed-speed.js` |
+| Speed | `spdT` (kt), or `machT` when `spdMach` — the FCU's SPD/MACH pushbutton switches the selected target's unit, converted at the present altitude (only the pilot switches — no changeover by itself in selected speed); the A/THR holds the Mach's IAS (`selectedSpeedKt()`, `core/autopilot.js`), its mode MACH; the PFD shows the Mach under the speed tape above M .50 | `spdManaged` → interpolates `envelope.spdProfile` by height above the destination, bounded by the IAS of the flight's cruise Mach (the mission's `cruise.mach`, else `envelope.cruiseMach` — `flightCruise()`) at the altitude (`iasOfMach`, `core/airdata.js`) — the crossover: 250 kt below FL100, the profile's IAS above, the cruise Mach from where they meet; binds upcoming speed constraints within a look-ahead; turbofans only. The A/THR's FMA mode is MACH while the cruise Mach binds, else SPEED | `core/managed-speed.js` |
 | Thrust | lever | A/THR speed loop within the lever detent's N1 ceiling → `n1Cmd`; the engine spools N1 to it | `core/thrust.js` (`tickThrust`), `core/engine.js` |
 
 Priority on the lateral axis: localizer (once captured) > LNAV > heading bug. On the
 vertical axis: glideslope (once captured) > selected V/S > VNAV / FCU altitude.
+
+The control laws are `autopilotStep()` in `core/autopilot.js`: each tick, engaged in flight,
+it returns the bank and the pitch the attitude controller flies (§7.2). The same module owns
+the FCU's targets and their commands (`fcuSpeed`, `fcuHeading`, `fcuAltitude`, `fcuVs`, their
+pushes, `autopilot`, `autothrust` — folded in from `core/fcu.js` on 2026-12-14).
 
 ### 10.3 Flight mode annunciation: `core/fma.js`
 

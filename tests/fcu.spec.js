@@ -80,7 +80,7 @@ for (const layout of ['top', 'middle']) {
   });
 }
 
-/* SPD/MACH (core/fcu.js): its pushbutton beside the SPD knob — a click switches the selected target between knots and
+/* SPD/MACH (core/autopilot.js): its pushbutton beside the SPD knob — a click switches the selected target between knots and
    Mach, converted at the present altitude; the SPD knob's area around it doesn't take the click. */
 test('the SPD/MACH pushbutton switches the selected speed to a Mach and back — evra at FL350: 250 kt ↔ .78', async ({ page }) => {
   await page.goto('/?mission=evra-approach&test=1');

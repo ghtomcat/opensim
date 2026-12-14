@@ -130,7 +130,7 @@ export async function loadMission(missionPath, aircraftPath, setup = null) {
     navManaged: mission.initialState.navManaged ?? false,         // managed lateral/vertical/speed (else selected/held)
     altManaged: mission.initialState.altManaged ?? false,
     spdManaged: mission.initialState.spdManaged ?? false,
-    spdMach: false, machT: null,                                  // the FCU shows knots at the start (SPD/MACH — core/fcu.js)
+    spdMach: false, machT: null,                                  // the FCU shows knots at the start (SPD/MACH — core/autopilot.js)
     autobrake:  mission.initialState.autobrake  ?? 'OFF',          // armed AUTO BRK level (jets); approach missions arm it
     speedBrake: mission.initialState.speedBrake ?? 0,              // 0=RET 1=ARM 2=FULL; approach missions arm the ground spoilers
     autobrakeActive: false,

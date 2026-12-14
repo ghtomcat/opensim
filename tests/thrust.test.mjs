@@ -94,9 +94,9 @@ test('a new mission: the A/THR integrator starts from the engines\' N1, not a le
   assert.ok(Math.abs(cmd - 80) < 1, `command ${cmd}`);
 });
 
-/* SPD/MACH (core/fcu.js): the selected target in knots or in Mach — converted at the present altitude; the A/THR holds
+/* SPD/MACH (core/autopilot.js): the selected target in knots or in Mach — converted at the present altitude; the A/THR holds
    the Mach's IAS and says MACH; the knob turns 0.01 a step. Only the pilot switches (no changeover by itself). */
-import { fcuSpeed, fcuSpeedMach, selectedSpeedKt } from '../core/fcu.js';
+import { fcuSpeed, fcuSpeedMach, selectedSpeedKt } from '../core/autopilot.js';
 import { iasOfMach, machOf } from '../core/airdata.js';
 
 test('SPD/MACH: 250 kt at FL350 becomes .78, the knob turns it by .01, back to knots at the present altitude', () => {

@@ -11,7 +11,7 @@ import { S } from '../core/state.js';
 import { engineAvailable, engineReading } from '../core/engine.js';
 import { electricalLayout, solveElectrical, elecCharge } from '../core/electrical.js';
 import { managedSpeed } from '../core/managed-speed.js';
-import { selectedSpeedKt } from '../core/fcu.js';
+import { selectedSpeedKt } from '../core/autopilot.js';
 import { machOf } from '../core/airdata.js';
 import { maxOperatingSpeed } from '../core/limits.js';
 import { takeoffMarks } from '../core/takeoff-perf.js';

@@ -20,7 +20,7 @@
 import { S, setState } from './state.js';
 import { engineSpec } from './engine-thrust.js';
 import { managedSpeedTarget } from './managed-speed.js';
-import { selectedSpeedKt } from './fcu.js';
+import { selectedSpeedKt } from './autopilot.js';
 import { maxOperatingSpeed } from './limits.js';
 import { throttle } from './engine.js';
 import { onMissionReset } from './lifecycle.js';

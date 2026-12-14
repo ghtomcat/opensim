@@ -1865,7 +1865,7 @@
   import { renderPanel, renderFCU, renderCockpit, cockpitSpec } from './display/panel_renderer.js';
   import { aircraftControls } from './core/cockpit.js';
   import { dispatchClick, dispatchDragStart, dispatchWheel, cursorAt } from './display/hit.js';
-  import './core/fcu.js';                  // the FCU's commands
+  import './core/autopilot.js';            // the FCU's commands (the autopilot's targets)
   import { nextSdPage } from './display/pfd_instruments.js';
   import './core/baro.js';                 // the altimeter setting's commands
   import { renderRocket, renderApollo, isApolloTelemetry } from './display/rocket_display.js';
@@ -1965,7 +1965,7 @@
     _screenPage[1] = 0;
   });
 
-  /* ── The FCU — its knobs and buttons register as it draws them (renderFCU, display/hit.js; the commands core/fcu.js and
+  /* ── The FCU — its knobs and buttons register as it draws them (renderFCU, display/hit.js; the commands core/autopilot.js and
      core/baro.js): a click pushes a knob or presses a button, a drag or the wheel turns a knob; the cursor shows which ── */
   fcuCanvas.addEventListener('click',     evt => { dispatchClick(fcuCanvas, evt); });
   fcuCanvas.addEventListener('mousedown', evt => { dispatchDragStart(fcuCanvas, evt); });

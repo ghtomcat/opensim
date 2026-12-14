@@ -88,7 +88,7 @@ CONTROLS.baroKnob = { kind: 'knob', read: () => S.baroSet, command: 'baroSet', a
 CONTROLS.courseKnob = { kind: 'knob', read: () => S.courseSet, command: 'courseSet', arg: (steps) => ({ step: steps }) };
 CONTROLS.dgKnob     = { kind: 'knob', read: () => S.dgOffset,  command: 'dgSet',     arg: (steps) => ({ step: steps }) };
 
-/* the FCU's knobs — turn and push (core/fcu.js, core/baro.js) — and its buttons */
+/* the FCU's knobs — turn and push (core/autopilot.js, core/baro.js) — and its buttons */
 const fcuKnob = (cmd, push) => ({ kind: 'knob', read: () => null, command: cmd, push, arg: (steps) => ({ step: steps }) });
 Object.assign(CONTROLS, {
   fcuQnh: { kind: 'knob', read: () => S.baroSet, command: 'baroSet', push: 'baroStd', pushArg: 'toggle', arg: (steps) => ({ step: steps }) },
