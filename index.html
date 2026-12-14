@@ -3272,6 +3272,7 @@
       stopSound();     // stops engine, APU, fuel pump, start/shutdown buffers (the shared context stays open)
       stopCOM(); resetCrew();
       setOutsideCamMode(0);   // outside.js's window wheel handler eats scroll in the orbit cams — the picker must scroll
+      clearEndScreens();      // the debrief / crash screen of this flight, and their triggers re-armed
     });
 
     /* Push a history entry with mission data so back/forward work correctly */
@@ -4020,7 +4021,7 @@
     if (S.aircraft?.vehicleType === 'rocket') {
       if (S.starshipSplashdown || S.dragonSplashdown) {
         _debriefShown = true;
-        setTimeout(() => showDebrief(false, 'MISSION COMPLETE'), 3000);
+        _session.timeout(() => showDebrief(false, 'MISSION COMPLETE'), 3000);
       }
       return;
     }
@@ -4032,13 +4033,13 @@
       const landed  = S.wow && spd < 15 && ePow < 0.08;
       if (crashed || landed) {
         _debriefShown = true;
-        setTimeout(showWolfskopfDebrief, crashed ? 1500 : 3000);
+        _session.timeout(showWolfskopfDebrief, crashed ? 1500 : 3000);
       }
     } else {
       if (S.alt < 50 && (S.vs ?? 0) < -100) {
         _debriefShown = true;
         const hardLanding = (S.vs ?? 0) < -600;
-        setTimeout(() => showDebrief(hardLanding), 2000);
+        _session.timeout(() => showDebrief(hardLanding), 2000);
       }
     }
   }
@@ -4214,7 +4215,15 @@
     if (_crashShown || !S.crashed) return;
     _crashShown = true;
     _debriefShown = true;
-    setTimeout(() => showDebrief(true), 1500);
+    _session.timeout(() => showDebrief(true), 1500);   // a session timer: Back within 1.5 s must not open it over the next flight
+  }
+
+  /* The end screens belong to the flight: leaving it (Back, the next init) closes them and re-arms their triggers —
+     before, Back from a crash left the debrief up, and the next flight opened under the old "CRASH — …" */
+  function clearEndScreens() {
+    for (const id of ['debrief', 'crash-overlay', 'wolfskopf-diary']) document.getElementById(id)?.classList.remove('visible');
+    _crashShown = false;
+    _debriefShown = false;
   }
 
   window.hideCrash = function () {

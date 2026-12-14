@@ -544,6 +544,7 @@ The missions also have a `phase` (ground / departure / circuit / cruise / approa
 |---|---|
 | `role`, `pilotCallsign` … (the crew); on a rocket `rocketMECO`, `rocketMECO2`, `rocketS2Ignition`, `rocketS3Ignition`, read by the crew script's triggers, and `rocketOrbit`, `orbitVec` | Fixed 2026-11-06, one by one |
 | `locCaptured`, `gsCaptured`, `athrMode`, `athrDetent`, `athrN1`, `n1Cmd`, `thrustReverser` | On a runway start they clear themselves: 40 s later the same as a fresh load. **An airborne start — checked 2026-12-13, it matters:** after `lszh-approach` (the A350 on the glideslope) the A220's FL350 start in `evra-approach` keeps `gsCaptured`, its AP flies a glideslope it doesn't have and dives 182 ft in the first 10 s (fresh: −3 ft) |
+| `groundRollT`, `steer` — after a crash on the ground (found 2026-12-14: the 777 veered off at Changi, then Changi again: 18.9 s and 0.96) | `steer` self-centres within the first second (probed). `groundRollT` ramps the brakes, spoilers and reverser from touchdown; on a takeoff it starts at 18.9 instead of 0 — what that changes on the roll (an RTO's ramp) is not checked. (The crash's debrief over the next flight, from the same Back, was the end screens' — fixed 2026-12-14, `clearEndScreens()`.) |
 | `rocket*`, `dragon*`, `starship*`, `booster`, `sivbSep` … on an aircraft after a rocket; `armJoints` after the arm | No reader found on the aircraft path yet, not each checked |
 | `prevAlt`, `flapPos`, `fieldElev`, `groundRollT`, `lights`, `warnings` | Not checked |
 
