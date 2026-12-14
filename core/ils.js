@@ -12,7 +12,8 @@ import { runwayOffset } from './ground-ref.js';
 /**
  * ilsStep(st) → { loc, gs, locCap, gsCap, locTgtHdg, gsAlt }
  * st: mission (arrival.ils, its runway and elevation), wow, lat, lon, hdg, alt; the last tick's ilsLoc, ilsGs,
- * locCaptured, gsCaptured. loc / gs: the needles in dots (± 2.5; + = right of the centreline / above the slope),
+ * locCaptured, gsCaptured. loc / gs: the needles in dots (± 2.5) — loc where the localizer lies, + = right of the aircraft (it is left of the
+ * centreline, seen inbound); gs + = the aircraft above the slope —
  * kept from the last tick out of range; locTgtHdg: the heading that flies the localizer (null before LOC capture);
  * gsAlt: the glideslope's altitude here (null out of range). On the wheels or without an ILS: no capture.
  */

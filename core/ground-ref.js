@@ -32,7 +32,7 @@ export function fieldElevation(st) {
 /**
  * runwayOffset(rw, crs, lat, lon) → { dNm, angOffDeg, alongNm, xtkM }
  * rw: a runwayThreshold() result; crs: the runway's course (° true — its rw.hdg). dNm: distance from the threshold;
- * angOffDeg: the position's angle off the extended centreline seen from the threshold (+ = right of the approach);
+ * angOffDeg: the position's angle off the extended centreline seen from the threshold (+ = left of it seen inbound);
  * alongNm: the signed distance to the threshold along the course (negative once past it); xtkM: the perpendicular
  * distance from the centreline (m).
  */
