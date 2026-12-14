@@ -73,8 +73,8 @@ export function tickPhysics(dt) {
   /* ── The position (core/flightmodel.js) — the flight path, the wind in the air ── */
   const pos = deadReckon(S, { alt: newAlt, spd: newSpd, hdg: m.hdg, beta: m.beta, gs: m.gs, wind, dt });
 
-  /* ── The contact rules (core/crash.js): a hard landing, an overspeed, terrain — the first crash ends the flight ── */
-  const _contact = contactCheck(ac, { wow: S.wow },
+  /* ── The contact rules (core/crash.js): a hard landing, a gear-up landing, an overspeed, terrain — the first crash ends the flight ── */
+  const _contact = contactCheck(ac, { wow: S.wow, gearAnim: S.gearAnim },
                                 { wow: newWow, vs, spd: newSpd, alt: newAlt, terrainFt: S.terrainElevFt, fieldElev: _grdElev });
   const _crash = _contact.find(e => e.severity === 'crash');
   if (_crash) {

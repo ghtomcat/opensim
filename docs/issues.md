@@ -133,7 +133,7 @@ Traced frame by frame (60 Hz), the 777 in a 30 kt headwind, flaps 5 / 30:
 *Found 2026-12-13 (the same audit) · `core/physics.js` (the crash checks: only hard landing, overspeed, terrain; the ground steering), `core/yaw.js` (the tyre grip — the 777 only)*
 
 Measured in the probe:
-- **A belly landing.** The 777 touching down with the gear up rolls on at 143 kt as on its wheels — brakes, steering, no damage. (Raising the gear on the ground is refused — correct.)
+- **A belly landing.** The 777 touching down with the gear up rolls on at 143 kt as on its wheels — brakes, steering, no damage. (Raising the gear on the ground is refused — correct.) **Now a crash (2026-12-14)** — the `gear-up-landing` rule.
 - **The tyres' side grip** — only the aircraft with the measured yaw model (the 777) have it (`pedalYawRate`, `tyreLimit`). The others (A350, A340, 737, …) turn on the nosewheel as hard as the steering asks: the A350 at 100 kt, full steering — 11.6°/s, 1.09 g sideways, no skid; tyres give ~0.5–0.7 g.
 - **A wing or nacelle strike.** The 777 touching down at ~10° of bank is rolled level within 0.3 s, nothing checked; its nacelle (and wingtip) strike angles are in its ACAP's ground clearances, as the tail-strike angle.
 
@@ -144,10 +144,10 @@ Measured in the probe:
 | Case | Consequence | Decided by |
 |---|---|---|
 | Hard landing, overspeed, terrain | crash | today's three rules |
-| Gear-up landing | a crash landing — the belly slides (its friction, no brakes or steering) | the gear not down and locked at touchdown |
+| Gear-up landing | a crash for now (Markus, 2026-12-14 — nothing can go on from it until damage has effects); later a crash landing — the belly slides (its friction, no brakes or steering) | the gear not down and locked at touchdown — **done 2026-12-14** (`gear-up-landing`) |
 | Tail strike | damage, the flight goes on | the pitch at touchdown or rotation above the tail-strike angle |
 | Nacelle or wingtip strike | damage, or a crash at a large bank | the bank on the wheels above the strike angle |
-| Overrun, leaving the runway at speed | damage or a crash, by the speed | off the runway's surface above taxi speed |
+| Overrun, leaving the runway at speed | two tiers (Markus, 2026-12-14): `damage` from ~15 kt (logged; its effects with step 3), `crash` above ~60 kt — both assumptions until sourced: the outcome depends on what lies beyond the runway (grass, RESA, EMAS, a fence, a ravine) more than on the speed | off the runway's surface — the end or the side |
 | Side grip (a skid) | no rule — a force on the tyres | the ground roll |
 
 1. **Rules returning events.** `core/crash.js` becomes a list of rules: `contactCheck(ac, before, after)` → `[{ rule, severity: 'crash' | 'damage', reason, log }]`; today's three are its first entries, all `crash` — a refactor, the fingerprints unchanged. A new case is one more rule, not more code in `tickPhysics()`. **Done (2026-12-14).** `CONTACT_RULES` in `core/crash.js` — `{ rule, severity, check }` each; `contactCheck(ac, { wow }, { wow, vs, spd, alt, terrainFt, fieldElev })` returns every event that fired, in order; `tickPhysics()` acts on the first `crash` (no `damage` rule yet — step 3 gives damage its effect). The eleven fingerprints unchanged; `tests/crash.test.mjs` on the list form (the order, the empty list, two rules firing in one tick).

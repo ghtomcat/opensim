@@ -1,8 +1,8 @@
 /**
- * The contact rules (core/crash.js contactCheck), in their order: a hard landing (touchdown below −800 ft/min), an
- * overspeed (the sourced VNE or VMO × 1.15, or MMO + 0.07; no sourced limit, no overspeed), flight into terrain (only
- * where the terrain is more than 100 ft above the field) — all three crashes. Real limits: the C172's VNE, the A220's
- * VMO schedule and MMO.
+ * The contact rules (core/crash.js contactCheck), in their order: a hard landing (touchdown below −800 ft/min), a
+ * gear-up landing (touchdown with a retractable gear not down and locked), an overspeed (the sourced VNE or VMO × 1.15,
+ * or MMO + 0.07; no sourced limit, no overspeed), flight into terrain (only where the terrain is more than 100 ft above
+ * the field) — all four crashes. Real limits: the C172's VNE, the A220's VMO schedule and MMO.
  *
  * Run:  node --test tests/crash.test.mjs
  */
@@ -17,14 +17,14 @@ import { iasOfMach } from '../core/airdata.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const load = (id) => JSON.parse(readFileSync(join(here, '..', 'aircraft', `${id}.json`), 'utf8'));
 const c172 = load('c172'), a220 = load('a220');
-const inAir = { wow: false };
+const inAir = { wow: false, gearAnim: 1 };
 const flying = { wow: false, vs: 0, spd: 100, alt: 3000, terrainFt: null, fieldElev: 1416 };
 // The first crash — what core/physics.js acts on
 const crash = (ac, after, before = inAir) => contactCheck(ac, before, after).find(e => e.severity === 'crash') ?? null;
 
 test('the rules: hard landing, overspeed, terrain — in that order, all crashes', () => {
   assert.deepEqual(CONTACT_RULES.map(r => [r.rule, r.severity]),
-                   [['hard-landing', 'crash'], ['overspeed', 'crash'], ['terrain', 'crash']]);
+                   [['hard-landing', 'crash'], ['gear-up-landing', 'crash'], ['overspeed', 'crash'], ['terrain', 'crash']]);
   assert.deepEqual(contactCheck(c172, inAir, flying), []);   // nothing happened: no events
 });
 
@@ -34,6 +34,17 @@ test('hard landing: touching down below −800 ft/min crashes, above it lands', 
                    [{ rule: 'hard-landing', severity: 'crash', reason: 'HARD LANDING  -900 fpm', log: 'HARD LANDING -900 fpm' }]);
   assert.equal(crash(c172, { ...flying, wow: true, vs: -700, alt: 1416 }), null);
   assert.equal(crash(c172, { ...flying, wow: true, vs: -900, alt: 1416 }, { wow: true }), null);   // already rolling: no touchdown
+});
+
+test('gear-up landing: touching down with the gear up or still travelling crashes — down and locked lands', () => {
+  const touch = { ...flying, wow: true, vs: -300, alt: 1416 };
+  assert.deepEqual(contactCheck(a220, { wow: false, gearAnim: 0 }, touch),
+                   [{ rule: 'gear-up-landing', severity: 'crash', reason: 'GEAR-UP LANDING  GEAR UP', log: 'GEAR-UP LANDING GEAR UP' }]);
+  assert.equal(crash(a220, touch, { wow: false, gearAnim: 0.4 }).reason, 'GEAR-UP LANDING  GEAR NOT LOCKED  (40 % down)');
+  assert.equal(crash(a220, touch, { wow: false, gearAnim: 1 }), null);                  // down and locked
+  assert.equal(crash(a220, touch, { wow: true, gearAnim: 0 }), null);                   // already on the wheels: no touchdown
+  assert.equal(crash(a220, { ...touch, wow: false }, { wow: false, gearAnim: 0 }), null);   // still in the air
+  assert.equal(crash(c172, touch, { wow: false, gearAnim: 0 }), null);                  // a fixed gear is always down
 });
 
 test('overspeed on a propeller aircraft: VNE × 1.15 — the C172 at 163 kt', () => {
@@ -70,5 +81,7 @@ test('terrain: below it in the air crashes — only where it stands more than 10
 test('the order: every rule that fires is listed, a hard landing before an overspeed in the same tick', () => {
   const events = contactCheck(c172, inAir, { ...flying, wow: true, vs: -900, spd: 300 });
   assert.deepEqual(events.map(e => e.rule), ['hard-landing', 'overspeed']);
+  const belly = contactCheck(a220, { wow: false, gearAnim: 0 }, { ...flying, wow: true, vs: -900, alt: 1416 });
+  assert.deepEqual(belly.map(e => e.rule), ['hard-landing', 'gear-up-landing']);
   assert.match(crash(c172, { ...flying, wow: true, vs: -900, spd: 300 }).reason, /^HARD LANDING/);
 });

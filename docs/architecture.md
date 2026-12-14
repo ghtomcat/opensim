@@ -884,11 +884,12 @@ the autopilot.
 | Condition | Threshold |
 |---|---|
 | Hard landing | vertical speed below −800 fpm at the moment of touchdown |
+| Gear-up landing | touchdown with a retractable gear not down and locked (`gearAnim` < 1 — up, or still travelling); a fixed gear never |
 | Overspeed | above the sourced limit: `envelope.vne` (a propeller aircraft) or `vmo` at the altitude (a jet — one value or a schedule by altitude, `vmoAt()` in `core/limits.js`) × 1.15, or Mach above `envelope.mmo` + 0.07; an aircraft without a sourced limit has no overspeed crash (`maxSpd` is no limit) |
 | Terrain | below `S.terrainElevFt` (where that is > field + 100 ft) |
 
 The rules are `CONTACT_RULES` in `core/crash.js`, a list — each `{ rule, severity, check }`,
-the severity `'crash'` or `'damage'` (all three today are crashes). `contactCheck(ac, before,
+the severity `'crash'` or `'damage'` (all four today are crashes). `contactCheck(ac, before,
 after)` is pure: it returns every event that fired this tick, in the rules' order, as
 `{ rule, severity, reason, log }`. `tickPhysics` acts on the first crash: it sets
 `S.crashed` (physics stops) and `crashReason`, stops the engines and logs to the black box.

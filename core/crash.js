@@ -2,10 +2,10 @@
    OpenSim — core/crash.js
    The contact rules — a list, decided once per tick from the state before and after it.
    Each rule returns an event or nothing; each event has a severity: 'crash' (the flight
-   ends) or 'damage' (it goes on — none yet). Today's rules, in order: a hard landing, an
-   overspeed, flight into terrain — all crashes. Pure: core/physics.js applies the result
-   (the crash state, the engines off, the black-box event). The plan for the cases still
-   to come (gear-up, tail / nacelle / wingtip strike, overrun): issues.md → *Contact
+   ends) or 'damage' (it goes on — none yet). Today's rules, in order: a hard landing, a
+   gear-up landing, an overspeed, flight into terrain — all crashes. Pure: core/physics.js
+   applies the result (the crash state, the engines off, the black-box event). The plan for
+   the cases still to come (tail / nacelle / wingtip strike, overrun): issues.md → *Contact
    without consequence*.
    ═══════════════════════════════════════════════════════════════ */
 
@@ -19,7 +19,7 @@ export const CRASH_OVERMACH = 0.07;    // … or above envelope.mmo + this (Mark
 /**
  * The rules, in their order. check(ac, before, after) → null, or { reason } — the crash screen's text —
  * and { log } — the black box's.
- *   before: { wow } — weight on wheels before this tick
+ *   before: { wow, gearAnim } — weight on wheels before this tick; the gear's travel (0 up … 1 down and locked)
  *   after:  { wow, vs, spd, alt, terrainFt, fieldElev } — vs ft/min; spd kt IAS; alt, terrainFt, fieldElev ft
  */
 export const CONTACT_RULES = [
@@ -29,6 +29,19 @@ export const CONTACT_RULES = [
     check: (ac, before, { wow, vs }) => !before.wow && wow && vs < CRASH_VS_FPM
       ? { reason: `HARD LANDING  ${Math.round(vs)} fpm`, log: `HARD LANDING ${Math.round(vs)} fpm` }
       : null,
+  },
+  {
+    rule: 'gear-up-landing', severity: 'crash',
+    // just touched down with a retractable gear not down and locked — up, or still travelling. A crash for now
+    // (Markus, 2026-12-14): survivable in reality, but nothing in the sim can go on from it until damage has its
+    // effects (the belly's friction, no brakes or steering — issues.md, *Contact without consequence* step 3).
+    check: (ac, before, { wow }) => {
+      if (ac.fixedGear || before.wow || !wow) return null;
+      const pos = before.gearAnim ?? 1;
+      if (pos >= 1) return null;
+      const why = pos <= 0 ? 'GEAR UP' : `GEAR NOT LOCKED  (${Math.round(pos * 100)} % down)`;
+      return { reason: `GEAR-UP LANDING  ${why}`, log: `GEAR-UP LANDING ${why.replace(/\s+/g, ' ')}` };
+    },
   },
   {
     rule: 'overspeed', severity: 'crash',

@@ -71,7 +71,7 @@ async function glideAndFlare(page, { alt, field = 100, flareAGL = 50, flareDeg =
   const ac = await page.evaluate(() => window.simGetState().aircraft);
   const g  = glideTrim(ac, { altFt: alt, gear: true });
   await setState(page, { alt, altT: field, spd: g.iasKt, lever: 0, pitch: g.pitchDeg, pitchT: g.pitchDeg, vs: g.vsFpm,
-                         gear: true, wow: false, enginePower: 0 });
+                         gear: true, gearAnim: 1, wow: false, enginePower: 0 });
   return page.evaluate(([flareAGL, flarePitch, field, maxS]) => {
     let flared = false;
     for (let i = 0; i < maxS * 60; i++) {
@@ -219,7 +219,7 @@ test.describe('Bf 109 — Wolfskopf', () => {
     await setState(page, {
       alt: 101, spd: 156, lever: 0,
       pitch: 2, pitchT: 2, vs: -300,
-      gear: true, wow: false,
+      gear: true, gearAnim: 1, wow: false,
       enginePower: 0,
     });
 
@@ -432,7 +432,7 @@ test.describe('Crash bounds checker', () => {
     await setState(page, {
       alt: 110, spd: 80, lever: 0,
       pitch: -5, pitchT: -5,
-      gear: true, wow: false,
+      gear: true, gearAnim: 1, wow: false,
       enginePower: 0,
     });
 
