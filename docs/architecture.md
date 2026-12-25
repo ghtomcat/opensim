@@ -377,13 +377,63 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    run to the trailing edge, one hinge fitted through both, so the neighbours share a
    station and each turns on its own) follow the roll rate, full travel
    (`handling.aileronMaxDeg`, 25°) at the aircraft's full rate (`handling.rollRate`):
-   in a steady bank they stand near neutral. Flaps, spoilers and slats come in their
-   own steps. The legacy wing's vertices stay as placeholders (their faces and
+   in a steady bank they stand near neutral. The flaps, the spoilers over them and
+   the flap-track pods follow the mechanism data below. Slats come in their own
+   step. The legacy wing's vertices stay as placeholders (their faces and
    edges are not drawn); the livery's winglet anchors move onto the winglet. Pylons,
    flap-track fairings, gear side-stays and wingtip lights read the measured planform
    through `display/wing-planform.js` (`wingPlanform(wing)`: `at(y)`, the underside
    along the chord, the last upright station as the tip, and the legacy fields the
    stations stand in for); a legacy wing gets null and keeps its own formulas.
+
+   **Flap mechanisms as data.** A flap is a rigid body: at any flap position its pose
+   is one turn plus one shift in the wing section's plane. The mechanisms differ only
+   in how the shift follows the turn, so the code knows one driver (`flapPose(h, pos)`
+   → turn about an axis + shift) and the data says which mechanism:
+
+   | `motion.type` | the flap | e.g. |
+   |---|---|---|
+   | `hinge` (default) | turns about its own seam (`hinge`), as the ailerons | plain flaps |
+   | `pivot` | turns about an axis outside it, below the wing: the shift follows from the turn | A350 adaptive dropped-hinge flaps; near-circular tracks |
+   | `track` | slides along a straight track (`dir`, degrees to the chord, its `from` point riding on it); the angle scheduled apart | Fowler flaps on tracks |
+
+   The data sits in three places:
+   - **The flap table** (per stage, beside the aero the physics reads): `deg` the flap
+     angle, `travel` the distance along a track (a fraction of the flap chord; track
+     only), `droop` the spoilers' droop (where they droop). The drawing interpolates
+     them at the smoothed `S.flapPos` (as the physics interpolates the aero) and only
+     then applies the mechanism, so a pivoted flap moves on its true arc between
+     stages. A flap may carry its own `deg` list over the table's (inboard and outboard
+     flaps that differ).
+   - **The flap surface** (`wing.surfaces`, `kind: flap`): `hinge` the visible seam (a
+     plain flap's turning line); `chord` the whole flap, nose to trailing edge, as a
+     fraction of the local chord (left out: only what is seen); `noseBehind` keeps the
+     nose at least that fraction of the chord behind the spoiler hinge (inboard, where
+     19 % would reach under the fixed wing, the flap is shortened); `motion` the
+     mechanism — a pivot `{ ahead, below }` of the trailing edge in fractions of the
+     local chord. The axis runs through the pivots at the flap's supports (the pods
+     under it); with one support, through that pivot parallel to the seam. A pivot that
+     would leave its pod is raised to a tenth of the pod's depth above its bottom
+     (the hinge records it: `pivots[].clamped` — the A350's inboard one, by 7 cm).
+   - **Spoilers and pods**: spoilers are surfaces `{ kind: spoiler, from, to, hinge, te }`
+     — upper-skin panels over the flap's nose, turned down by the stage's `droop` (and
+     up for roll and speedbrake later); without a bay they are not drawn. A pod's back
+     part moves as `aft: { split, follows: 'flap' }` (rigidly with the flap above it,
+     from that fraction of its length; `split` left out: from the flap's pivot) or
+     `aft: { split, ratio }` (hinged at the split, turning that share of the flap
+     angle); no `aft`: a fixed pod. `scripts/glb-surface.mjs --wing` measures the flaps
+     (the seam split where its sweep turns by more than 10°) and the spoilers (the
+     chordwise cuts short of the trailing edge); chord, motion and stage values are
+     added by hand.
+
+   The builder makes the flap a closed aerofoil from its nose to the trailing edge, cuts
+   the wing back to a cove where the nose sits, and lays the spoiler panels over it. The
+   physics reads only the aero. The A350 (two flaps a side, confirmed in photos):
+   pivot motion, `chord` 0.19 (ICAS 2014, as cited — 19 % of the local chord; spoiler
+   droop at most 12°), pivot 0.193 ahead / 0.089 below (one workable point, 1.40 m /
+   0.65 m at 12.60 m — a model value, not Airbus data), stages 16/22/31° with droop
+   2.5/5/9° (assumed: no published A350 values found). Multi-slotted flaps (a main flap
+   and vanes) would add elements to the same flap, each posed relative to the main one.
    The optional `nose.profile` is the lofted nose: four curves along the fuselage, as the
    drawing's side and top views give them — crown `top`, keel `bot`, half-width `hw` and
    the height of the widest points `zw` (NM, at stations `vF` from the tip aft). The

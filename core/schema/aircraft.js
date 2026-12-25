@@ -99,7 +99,10 @@ const envelope = object(
    compressed (one value per type, as the manuals give it); tailStrikeSource names the document or the measurement. No
    value: no tail-strike check. */
 const contactLimits = object({ tailStrikeDeg: num, tailStrikeSource: str });
-const flapSetting = object({ label: str, deg: num, dCL_0: num, dCD_0: num, dCL_max: num }, { doc: { source: str } });
+/* a flap stage: its label, the flaps' angle (deg), the aero the physics reads, and — drawing only — a track flap's
+   travel (a fraction of the flap's chord) and the spoilers' droop in degrees (display/wing-planform.js flapTravel;
+   the mechanisms: docs/architecture.md) */
+const flapSetting = object({ label: str, deg: num, travel: num, droop: num, dCL_0: num, dCD_0: num, dCL_max: num }, { doc: { source: str } });
 const thrustProfile = object({ label: str, lever: num }, { required: ['label', 'lever'] });   // a detent: the lever's position 0 … 1
 
 /* ── Rockets ── */

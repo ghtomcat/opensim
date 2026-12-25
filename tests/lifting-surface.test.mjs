@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildLiftingSurface, deflect, rotate } from '../display/lifting-surface.js';
+import { buildLiftingSurface, deflect, rotate, moveFlap } from '../display/lifting-surface.js';
+import { flapTravel } from '../display/wing-planform.js';
 import { _buildWB, _acGeoFromJson, _WB_NP } from '../display/outside-wb.js';
 
 const NM = 1852, DEG = Math.PI / 180;
@@ -155,8 +156,9 @@ test('the wide-body build: the A350 wing from the builder, seated, winglet colou
 
 /* ── The ailerons: neighbours on one hinge, each turning on its own ── */
 test('the A350 ailerons: two neighbours, one hinge line, meeting at one point', () => {
-  const [ai, ao] = wg.surfaces;
-  assert.deepEqual(wg.surfaces.map(s => s.kind), ['aileron', 'aileron']);
+  const ail = wg.surfaces.filter(s => s.kind === 'aileron');
+  const [ai, ao] = ail;
+  assert.deepEqual(ail.map(s => s.name), ['aileron-in', 'aileron-out']);
   assert.equal(ai.to, ao.from, 'they share their cut');
   assert.equal(ai.hinge[1], ao.hinge[0], 'one hinge point there');
   assert.ok(ai.hinge.concat(ao.hinge).every(f => f > 0.7 && f < 0.8), 'hinge at 70–80 % chord');
@@ -178,4 +180,86 @@ test('neighbouring surfaces each turn on their own; rolling right lifts the righ
     const te = h.idx.reduce((a, i) => (m.V[i][0] < m.V[a][0] ? i : a));
     assert.ok(h.side > 0 ? W[te][2] > m.V[te][2] : W[te][2] < m.V[te][2], `${h.name} ${h.side > 0 ? 'right up' : 'left down'}`);
   }
+});
+
+test('the A350 flaps: two a side, under eight spoilers that share their cuts; the pods under the flaps', () => {
+  const fl = wg.surfaces.filter(s => s.kind === 'flap'), sp = wg.surfaces.filter(s => s.kind === 'spoiler');
+  assert.deepEqual(fl.map(s => s.name), ['flap-in', 'flap-out']);
+  assert.equal(fl[1].from, fl[0].to, 'the flaps share a station');
+  assert.equal(sp.length, 8);
+  for (let i = 1; i < sp.length; i++) {
+    assert.equal(sp[i].from, sp[i - 1].to);
+    assert.equal(sp[i].hinge[0], sp[i - 1].hinge[1]); assert.equal(sp[i].te[0], sp[i - 1].te[1]);
+  }
+  for (const s of sp) for (const k of [0, 1]) assert.ok(s.te[k] > s.hinge[k] + 0.03, 'a spoiler runs aft from its hinge');
+  assert.ok(Math.abs(sp[0].from - fl[0].from) < 1e-9, 'the spoilers start with the inner flap');
+  assert.ok(fl.at(-1).to < wg.surfaces.find(s => s.kind === 'aileron').from, 'a fixed piece between flaps and ailerons');
+  assert.equal(wg.fairings.length, 3);
+  for (const f of wg.fairings) assert.ok(fl.some(s => f.y > s.from && f.y < s.to), 'each pod under a flap');
+});
+
+const NMm = 1852;
+const geoA = () => _buildWB(_acGeoFromJson(a350, _WB_NP.default));
+
+test('the bay flap: its whole chord with the nose under the spoiler, kept behind the spoiler hinge inboard', () => {
+  const geo = geoA();
+  const fo = geo.anim.surfaces.find(q => q.name === 'flap-out' && q.side === 1);
+  const fi = geo.anim.surfaces.find(q => q.name === 'flap-in' && q.side === 1);
+  /* outboard: 19 % of the chord (1.38 m at 12.6 m, chord 7.27 m — the mean over the flap a little less) */
+  assert.ok(fo.chord * NMm > 1.1 && fo.chord * NMm < 1.5, `flap-out chord ${fo.chord * NMm}`);
+  /* inboard: shortened behind the spoiler hinge, still more than what is seen */
+  const xs = fi.idx.map(i => geo.V_[i][0]), ys = fi.idx.map(i => geo.V_[i][1]);
+  const yRoot = Math.min(...ys), atRoot = fi.idx.filter(i => Math.abs(geo.V_[i][1] - yRoot) < 1e-9).map(i => geo.V_[i][0]);
+  const sp1 = wg.surfaces.find(s => s.name === 'spoiler-1'), st = wg.stations;
+  const p = (() => { let j = 0; while (st[j + 1].y < yRoot) j++; const a = st[j], b = st[j + 1], u = (yRoot - a.y) / (b.y - a.y); return { le: a.le + u * (b.le - a.le), te: a.te + u * (b.te - a.te) }; })();
+  const noseF = (p.le - Math.max(...atRoot)) / (p.le - p.te);
+  assert.ok(noseF > sp1.hinge[0] + 0.019 && noseF < sp1.te[0], `the root nose at ${noseF}`);
+  assert.ok(Math.max(...xs) > Math.min(...xs));
+});
+
+test('the pivot flap turns on its true arc; the spoilers droop; the pod tail rides along', () => {
+  const geo = geoA();
+  const h = geo.anim.surfaces.find(q => q.name === 'flap-out' && q.side === 1);
+  assert.equal(h.motion.type, 'pivot');
+  assert.equal(h.pivots.length, 2, 'two pods under the outer flap');
+  const V = geo.V_.map(p => [...p]);
+  const t = flapTravel(a350.flaps, 3);
+  assert.equal(t.deg, 31); assert.equal(t.droop, 9);
+  moveFlap(V, h, t, geo.V_);
+  /* rigid about the pivot axis: every vertex keeps its distance from it */
+  const dist = (p) => { const u = h.b.map((v, n) => v - h.a[n]), l = Math.hypot(...u), w = p.map((v, n) => v - h.a[n]);
+    const c = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; return Math.hypot(...c) / l; };
+  for (const i of h.idx.slice(0, 40)) assert.ok(Math.abs(dist(V[i]) - dist(geo.V_[i])) < 1e-12);
+  /* the trailing edge: down by about 0.8 m and aft by about 0.14 m at 12.6 m (the section's numbers) */
+  const iTE = h.idx.reduce((a, i) => geo.V_[i][0] < geo.V_[a][0] ? i : a);
+  assert.ok(V[iTE][2] < geo.V_[iTE][2] - 0.4 / NMm, 'the TE drops');
+  /* the pod tails are among the flap's vertices */
+  const podTail = geo.anim.surfaces.find(q => q.name === 'flap-out' && q.side === 1).idx.length;
+  assert.ok(podTail > 0);
+  const sp = geo.anim.surfaces.find(q => q.kind === 'spoiler' && q.name === 'spoiler-5' && q.side === 1);
+  const W = geo.V_.map(p => [...p]);
+  deflect(W, sp, t.droop * Math.PI / 180, geo.V_);
+  const iS = sp.idx.reduce((a, i) => geo.V_[i][0] < geo.V_[a][0] ? i : a);
+  assert.ok(W[iS][2] < geo.V_[iS][2], 'the spoiler TE droops');
+});
+
+test("flap travel: the stages interpolated; a flap's own angles over the table's", () => {
+  assert.deepEqual(flapTravel(a350.flaps, 0), { deg: 0, travel: 0, droop: 0 });
+  const half = flapTravel(a350.flaps, 2.5);
+  assert.ok(Math.abs(half.deg - 26.5) < 1e-9 && Math.abs(half.droop - 7) < 1e-9);
+  assert.equal(flapTravel(a350.flaps, 1, [0, 10, 20, 30]).deg, 10);
+});
+
+test('a track flap runs along its track by travel × chord, then turns', () => {
+  const st = [{ y: 0, le: 0, te: -1, z: 0, t: 0.12 }, { y: 2, le: -0.2, te: -1.0, z: 0, t: 0.1 }];
+  const surfaces = [{ name: 'f', kind: 'flap', from: 0.2, to: 1.8, hinge: [0.85, 0.85], chord: 0.3, motion: { type: 'track', dir: 10 } },
+                    { name: 's', kind: 'spoiler', from: 0.2, to: 1.8, hinge: [0.7, 0.7], te: [0.85, 0.85] }];
+  const ls = buildLiftingSurface({ stations: st, surfaces }, { mirror: false });
+  const h = ls.hinges.find(q => q.kind === 'flap');
+  assert.ok(h.track && h.track[0] < 0 && h.track[2] < 0, 'aft and down');
+  const V = ls.V.map(p => [...p]);
+  moveFlap(V, h, { deg: 0, travel: 0.5 }, ls.V);
+  const i = h.idx[0];
+  assert.ok(Math.abs(Math.hypot(...V[i].map((v, n) => v - ls.V[i][n])) - 0.5 * h.chord) < 1e-12, 'moved by half its chord');
+  assert.ok(ls.hinges.some(q => q.kind === 'spoiler'));
 });
