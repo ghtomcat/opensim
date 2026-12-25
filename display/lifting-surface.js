@@ -15,6 +15,15 @@
                at `from` and f1 at `to` (beyond the stations, of the end station's
                chord); kind (optional: aileron …) passed on to its hinges. Neighbours
                may share an end — each turns on its own (their hinges should meet there)
+               The flap bay (when a flap carries `chord`, the whole flap nose → TE as a
+               fraction of the local chord): kind 'spoiler' surfaces { from, to, hinge,
+               te } are the panels over it, the wing is cut back at their hinge line,
+               and flapBay() builds the spoilers, the cove lips under them and the full
+               flaps — `noseBehind` keeps a flap's nose that far behind the spoiler hinge;
+               `motion` { type: hinge | pivot { ahead, below } | track { dir } }
+               (docs/architecture.md, flap mechanisms)
+     fairings  [{ y, rings }] the flap-track pods (outside-wb.js builds them): their span
+               positions are a pivoted flap's supports
 
    The section is the symmetric NACA four-digit thickness form with a closed trailing
    edge (the GLB sections are symmetric, thickest at ~30 % chord). Every station is cut
@@ -32,10 +41,13 @@
      col     colour slot of the surface                               default 3
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
-   points; hinges [{ name, kind?, side, a, b, idx, rim }]: the axis a → b (a positive turn
+   points; hinges [{ name, kind?, side, a, b, idx, rim, chord }]: the axis a → b (a positive turn
    about it moves the trailing edge down — a fin's to the left, −y), the vertices that
    turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
-   tip TE, tip hinge; up = +z, a fin's +y). Turn them with deflect().                 */
+   tip TE, tip hinge; up = +z, a fin's +y; not on the bay's pieces); chord: hinge → TE
+   (the ends' mean; a bay flap's nose → TE). A bay flap also carries motion, pivots
+   [{ y, p, clamped }] (the pivot at each support) and track (its direction, a track
+   flap's). Turn them with deflect(), move a flap with moveFlap().                    */
 
 /* the NACA 00xx half-thickness at chord fraction c for a section t thick, closed TE */
 export const halfT = (c, t) => 5 * t * (0.2969 * Math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
@@ -59,12 +71,18 @@ export function buildLiftingSurface(spec, opts = {}) {
 
   const at = y => planformAt(st0, y);
 
-  /* the control surfaces: span clamped to the stations, hinge line x(y) through the ends */
-  const surf = (spec.surfaces ?? []).map(s => {
+  /* the flap bay: flaps with their whole chord, and the spoilers over them. Without
+     one, spoilers are not drawn and flaps are hinged surfaces as the ailerons */
+  const bayFlaps = vertical ? [] : (spec.surfaces ?? []).filter(s => s.kind === 'flap' && s.chord);
+  const spoilers = bayFlaps.length ? spec.surfaces.filter(s => s.kind === 'spoiler') : [];
+  const ringSurfs = (spec.surfaces ?? []).filter(s => !bayFlaps.includes(s) && (s.kind !== 'spoiler' || spoilers.includes(s)));
+  /* the control surfaces: span clamped to the stations, hinge line x(y) through the ends;
+     a spoiler is open — the wing cut at its hinge, the bay fills what is behind */
+  const surf = ringSurfs.map(s => {
     const p0 = at(s.from), p1 = at(s.to);
     const x0 = p0.le - s.hinge[0] * (p0.le - p0.te), x1 = p1.le - s.hinge[1] * (p1.le - p1.te);
     const hx = y => x0 + (y - s.from) / (s.to - s.from) * (x1 - x0);
-    return { name: s.name, kind: s.kind, y0: Math.max(yR, s.from), y1: Math.min(yT, s.to), hx };
+    return { name: s.name, kind: s.kind, open: s.kind === 'spoiler', y0: Math.max(yR, s.from), y1: Math.min(yT, s.to), hx };
   }).filter(s => s.y1 > s.y0);
 
   /* the stations, with one added at each surface end inside the span */
@@ -121,7 +139,7 @@ export function buildLiftingSurface(spec, opts = {}) {
         lo[i][k] = (k === 0 || k === K) ? up[i][k] : (V.push(pt(p, k, -1)), V.length - 1);
       }
       mu[i] = new Map(); ml[i] = new Map();
-      for (const s of p.surfs) {           // each surface its own: neighbours turn apart
+      for (const s of p.surfs) if (!s.open) {   // each surface its own: neighbours turn apart
         const U = [], L = [];
         for (let k = kh; k <= K; k++) {
           U[k] = V.length; V.push(V[up[i][k]].slice());
@@ -147,7 +165,7 @@ export function buildLiftingSurface(spec, opts = {}) {
       for (let k = 0; k <= K; k++) for (const [A, B] of [[up, up], [lo, lo]]) {
         if (!done.has(A[0][k])) { done.add(A[0][k]); slide(A[0][k], B[1][k]); }
       }
-      for (const [s, U] of mu[0]) for (let k = kh; k <= K; k++) {
+      for (const [s, U] of mu[0]) for (let k = kh; k <= K; k++) {   // (open surfaces have none)
         V[U[k]] = V[up[0][k]].slice(); V[ml[0].get(s)[k]] = V[lo[0][k]].slice();
       }
     }
@@ -160,6 +178,14 @@ export function buildLiftingSurface(spec, opts = {}) {
     for (let i = 0; i < S.length - 1; i++) {
       const s = stripOf(i);
       const kEnd = s ? kh : K;
+      if (s?.open) {   // the bay behind: only the fixed part and its rear spar
+        for (let k = 0; k < kEnd; k++) {
+          face([up[i][k], up[i][k + 1], up[i + 1][k + 1], up[i + 1][k]], UP);
+          face([lo[i][k], lo[i][k + 1], lo[i + 1][k + 1], lo[i + 1][k]], DN);
+        }
+        face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);
+        continue;
+      }
       for (let k = 0; k < kEnd; k++) {
         face([up[i][k], up[i][k + 1], up[i + 1][k + 1], up[i + 1][k]], UP);
         face([lo[i][k], lo[i][k + 1], lo[i + 1][k + 1], lo[i + 1][k]], DN);
@@ -180,6 +206,11 @@ export function buildLiftingSurface(spec, opts = {}) {
     for (const s of surf) {
       const i0 = S.findIndex(p => Math.abs(p.y - s.y0) < 1e-9), i1 = S.findIndex(p => Math.abs(p.y - s.y1) < 1e-9);
       /* this surface's moving vertices, station by station */
+      if (s.open) {   // a bay's end: the fixed neighbour's face it uncovers (none between two)
+        if (i0 > 0 && !stripOf(i0 - 1)?.open) face(aftPoly(up, lo, i0), OUT);
+        if (i1 < S.length - 1 && !stripOf(i1)?.open) face(aftPoly(up, lo, i1), IN);
+        continue;
+      }
       const mu = S.map((_, i) => muAll[i].get(s)), ml = S.map((_, i) => mlAll[i].get(s));
       /* the ends: the surface's own cap, and the fixed neighbour's face it uncovers */
       if (i0 > 0) { face(aftPoly(mu, ml, i0), IN); face(aftPoly(up, lo, i0), OUT); }
@@ -193,7 +224,9 @@ export function buildLiftingSurface(spec, opts = {}) {
       const te = V[mu[(i0 + i1) >> 1][K]];
       if (rotate(te, a, b, 0.1)[TI] > te[TI]) [a, b] = [b, a];
       const rim = { up: [mu[i0][kh], mu[i0][K], mu[i1][K], mu[i1][kh]], lo: [ml[i0][kh], ml[i0][K], ml[i1][K], ml[i1][kh]] };
-      hinges.push({ name: s.name, ...(s.kind ? { kind: s.kind } : {}), side: sg, a, b, idx, rim });
+      /* its chord: hinge → TE, the mean of its ends (a flap's slide is a fraction of it) */
+      const chord = (Math.abs(V[mu[i0][kh]][0] - V[mu[i0][K]][0]) + Math.abs(V[mu[i1][kh]][0] - V[mu[i1][K]][0])) / 2;
+      hinges.push({ name: s.name, ...(s.kind ? { kind: s.kind } : {}), side: sg, a, b, idx, rim, chord });
       /* panel lines: the hinge on top (a fin: on both faces) and the surface's chordwise ends */
       for (let i = i0; i < i1; i++) {
         E.push([up[i][kh], up[i + 1][kh]]);
@@ -207,11 +240,13 @@ export function buildLiftingSurface(spec, opts = {}) {
     /* the tip closed; outline edges: LE, TE (the moving TE where a surface is), tip */
     const n = S.length - 1, cT = (vertical ? 0 : S[n].cant) * Math.PI / 180;
     face([...up[n], ...lo[n].slice(1, K).reverse()], vertical ? OUT : [0, sg * Math.cos(cT), Math.sin(cT)]);
-    const teAt = i => (S[i].surf ? mu[i].get(S[i].surf)[K] : up[i][K]);
+    const teAt = i => (S[i].surf && !S[i].surf.open ? mu[i].get(S[i].surf)[K] : up[i][K]);
     for (let i = 0; i < n; i++) {
       const s = stripOf(i);
-      E.push([up[i][0], up[i + 1][0]], s ? [mu[i].get(s)[K], mu[i + 1].get(s)[K]] : [teAt(i), teAt(i + 1)]);
+      E.push([up[i][0], up[i + 1][0]]);
+      if (!s?.open) E.push(s ? [mu[i].get(s)[K], mu[i + 1].get(s)[K]] : [teAt(i), teAt(i + 1)]);   // the bay draws its own TE
     }
+    if (bayFlaps.length) flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings: spec.fairings ?? [], fine, col });
     for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
     outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]] });
   }
@@ -245,4 +280,159 @@ export function rotate(p, a, b, angle) {
 export function deflect(verts, hinge, angle, src = verts, off = 0) {
   if (!angle) return;
   for (const i of hinge.idx) verts[i + off] = rotate(src[i + off], hinge.a, hinge.b, angle);
+}
+
+/* Move a rigid piece: shifted by `shift` (NM, [x, y, z]; none: no shift), then turned by
+   angle (rad, + = trailing edge down) about the hinge's axis shifted with it — from the
+   rest positions `src`; `off` as deflect()'s. */
+export function pose(verts, hinge, angle, shift = null, src = verts, off = 0) {
+  if (!angle && !shift) return;
+  const mv = shift ? p => [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]] : p => p;
+  const a = mv(hinge.a), b = mv(hinge.b);
+  for (const i of hinge.idx) verts[i + off] = angle ? rotate(mv(src[i + off]), a, b, angle) : mv(src[i + off]);
+}
+
+/* A flap at its travel t ({ deg, travel } — display/wing-planform.js flapTravel): turned
+   by deg about its axis (its seam, its pivots' line, or its nose on a track), a track
+   flap first run along the track by travel × its chord. */
+export function moveFlap(verts, hinge, t, src = verts, off = 0) {
+  const shift = hinge.track && t.travel ? hinge.track.map(v => v * t.travel * hinge.chord) : null;
+  pose(verts, hinge, (t.deg ?? 0) * Math.PI / 180, shift, src, off);
+}
+
+/* The flap bay of one side (horizontal surfaces, cant 0 in the bay): the spoiler panels
+   (upper-skin wedges, hinge → TE, hinged at the foot of their front), the cove lips
+   under them (the lower skin from the spoiler hinge to just aft of the flap's nose, a
+   thin plate) and the flaps (closed aerofoils, nose → TE: the wing's upper skin where
+   seen, under the spoiler just below its underside, a rounded nose, the wing's lower
+   skin from the lip back). Every piece is lofted through its own stations (its ends,
+   the wing stations and spoiler cuts between) and capped. */
+function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings, fine, col }) {
+  const sp = [...spoilers].sort((a, b) => a.from - b.from);
+  const lin = (s, k, y) => s[k][0] + (y - s.from) / (s.to - s.from) * (s[k][1] - s[k][0]);
+  /* the panel over y (y clamped into the bay) and its hinge / TE fractions there */
+  const panelAt = y => sp.find(s => y >= s.from - 1e-12 && y <= s.to + 1e-12) ?? (y < sp[0].from ? sp[0] : sp.at(-1));
+  const cover = (y, s = panelAt(y)) => {
+    const yc = Math.max(s.from, Math.min(s.to, y));
+    return { fA: lin(s, 'hinge', yc), fB: lin(s, 'te', yc) };
+  };
+  /* the section at y: x, upper and lower skin heights at chord fraction f */
+  const sec = y => {
+    const p = at(y), c = p.le - p.te;
+    return { p, c, X: f => p.le - f * c, Zu: f => p.z + halfT(f, p.t), Zl: f => p.z - halfT(f, p.t) };
+  };
+  const P3 = (x, y, z) => [x, sg * y, z];
+  const dS = (q, fA) => 0.4 * halfT(fA, q.p.t);   // a spoiler's thickness at its hinge
+  const noseOf = (fl, y) => {
+    const { fA, fB } = cover(y);
+    return Math.min(fB - 0.02, Math.max(1 - fl.chord, fA + (fl.noseBehind ?? 0)));
+  };
+  const lipOf = (fl, y) => { const { fA } = cover(y), fN = noseOf(fl, y); return fN + Math.min(0.15 * (1 - fN), 0.5 * (fN - fA)); };
+  const flapAt = y => bayFlaps.find(f => y >= f.from - 1e-12 && y <= f.to + 1e-12) ?? bayFlaps[0];
+  const stationsIn = (y0, y1, extra = []) => [...new Set([y0, y1, ...st0.map(s => s.y), ...extra].filter(y => y >= y0 - 1e-12 && y <= y1 + 1e-12)
+    .map(y => +y.toFixed(12)))].sort((a, b) => a - b);
+  const samp = (n, a, b) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
+
+  /* loft closed loops (same length) through stations; caps facing in / out along the span */
+  const loft = loops => {
+    const idx = loops.map(L => L.map(p => (V.push(p), V.length - 1)));
+    const cen = L => L.reduce((q, i) => q.map((v, n) => v + V[i][n] / L.length), [0, 0, 0]);
+    for (let i = 0; i < idx.length - 1; i++) {
+      const A = idx[i], B = idx[i + 1], c = cen(A).map((v, n) => (v + cen(B)[n]) / 2);
+      for (let k = 0; k < A.length; k++) {
+        const k1 = (k + 1) % A.length, q = [A[k], A[k1], B[k1], B[k]];
+        const m = q.reduce((s, j) => s.map((v, n) => v + V[j][n] / 4), [0, 0, 0]);
+        face(q, m.map((v, n) => v - c[n]));
+      }
+    }
+    face(idx[0], [0, -sg, 0]); face(idx.at(-1), [0, sg, 0]);
+    return idx;
+  };
+  /* orient an axis so a positive turn moves `te` down */
+  const orient = (a, b, te) => (rotate(te, a, b, 0.1)[2] > te[2] ? [b, a] : [a, b]);
+  const nU = fine ? 5 : 3;
+
+  /* the spoilers */
+  for (const s of sp) {
+    const ys = stationsIn(s.from, s.to);
+    const loops = ys.map(y => {
+      const q = sec(y), { fA, fB } = cover(y, s), d = dS(q, fA);
+      const us = samp(nU, 0, 1);
+      const upper = us.map(u => { const f = fA + u * (fB - fA); return P3(q.X(f), y, q.Zu(f)); });
+      const lower = us.slice(0, -1).map(u => { const f = fA + u * (fB - fA); return P3(q.X(f), y, q.Zu(f) - d * (1 - u)); }).reverse();
+      return [...upper, ...lower];
+    });
+    const idx = loft(loops);
+    for (let i = 0; i < idx.length - 1; i++) E.push([idx[i][0], idx[i + 1][0]], [idx[i][nU - 1], idx[i + 1][nU - 1]]);
+    for (const L of [idx[0], idx.at(-1)]) for (let k = 0; k < nU - 1; k++) E.push([L[k], L[k + 1]]);
+    const foot = L => V[L.at(-1)];   // the lower face's front: the hinge
+    const [a, b] = orient(foot(idx[0]), foot(idx.at(-1)), V[idx[idx.length >> 1][nU - 1]]);
+    const chord = ys.reduce((q, y) => { const qq = sec(y), { fA, fB } = cover(y, s); return q + (fB - fA) * qq.c; }, 0) / ys.length;
+    hinges.push({ name: s.name, kind: 'spoiler', side: sg, a, b, idx: idx.flat(), chord });
+  }
+
+  /* the cove lips: under the whole bay */
+  {
+    const y0 = sp[0].from, y1 = sp.at(-1).to;
+    const ys = stationsIn(y0, y1, sp.map(s => s.to));
+    const loops = ys.map(y => {
+      const q = sec(y), fl = flapAt(y), { fA } = cover(y), fL = lipOf(fl, y), d = dS(q, fA);
+      const vs = samp(fine ? 3 : 2, fA, fL);
+      return [...vs.map(f => P3(q.X(f), y, q.Zl(f))), ...vs.slice().reverse().map(f => P3(q.X(f), y, q.Zl(f) + d))];
+    });
+    loft(loops);
+  }
+
+  /* the flaps */
+  for (const fl of bayFlaps) {
+    const ys = stationsIn(fl.from, fl.to, sp.map(s => s.to));
+    const nV = fine ? 5 : 3, nH = fine ? 3 : 1, nL = fine ? 4 : 2;
+    const loops = ys.map(y => {
+      const q = sec(y), { fA, fB } = cover(y), d = dS(q, fA) + 0.04 * q.p.t, fN = noseOf(fl, y), fL = lipOf(fl, y);
+      const under = f => q.Zu(f) - d * (1 - (f - fA) / (fB - fA));   // just below the spoiler's underside
+      const L = [P3(q.X(1), y, q.p.z)];                                      // the TE
+      for (const f of samp(nV, 1, fB).slice(1)) L.push(P3(q.X(f), y, q.Zu(f)));   // the upper skin, seen
+      for (const f of samp(nH + 2, fB, fN).slice(1, -1)) L.push(P3(q.X(f), y, under(f)));   // under the spoiler
+      const zt = under(fN), zb = q.Zl(fL);
+      if (fine) L.push(P3(q.X(fN + 0.25 * (fL - fN)), y, zt - 0.15 * (zt - zb)));
+      L.push(P3(q.X(fN), y, (zt + zb) / 2));                                // the nose
+      if (fine) L.push(P3(q.X(fN + 0.4 * (fL - fN)), y, zb + 0.12 * (zt - zb)));
+      for (const f of samp(nL + 1, fL, 1).slice(0, -1)) L.push(P3(q.X(f), y, q.Zl(f)));   // the lower skin
+      return L;
+    });
+    const idx = loft(loops);
+    for (let i = 0; i < idx.length - 1; i++) E.push([idx[i][0], idx[i + 1][0]]);   // the TE
+    for (const L of [idx[0], idx.at(-1)]) for (let k = 0; k < nV - 1; k++) E.push([L[k], L[k + 1]]);
+    const chord = ys.reduce((q, y) => q + (1 - noseOf(fl, y)) * sec(y).c, 0) / ys.length;
+    const te = V[idx[idx.length >> 1][0]];
+    const m = fl.motion ?? { type: 'hinge' };
+    /* the axis: the seam (hinge), the pivots' line (pivot), the nose line (track) */
+    const seamAt = y => { const q = sec(y), f = lin(fl, 'hinge', y); return P3(q.X(f), y, q.Zu(f)); };
+    let a, b, pivots, track;
+    if (m.type === 'pivot') {
+      pivots = fairings.filter(f => f.y >= fl.from && f.y <= fl.to).map(f => {
+        const q = sec(f.y), x = q.X(1) + m.ahead * q.c;
+        let z = q.p.z - m.below * q.c, clamped = false;
+        /* kept inside the pod: at least a tenth of its depth above its bottom */
+        const R = f.rings;
+        let j = 0; while (j < R.length - 2 && R[j + 1].x > x) j++;
+        const r0 = R[j], r1 = R[j + 1], u = Math.max(0, Math.min(1, (x - r0.x) / (r1.x - r0.x)));
+        const top = r0.top + u * (r1.top - r0.top), bot = r0.bot + u * (r1.bot - r0.bot), zMin = bot + 0.1 * (top - bot);
+        if (z < zMin) { z = zMin; clamped = true; }
+        return { y: f.y, p: P3(x, f.y, z), clamped };
+      });
+      if (pivots.length >= 2) { a = pivots[0].p; b = pivots.at(-1).p; }
+      else if (pivots.length === 1) { const d = seamAt(fl.to).map((v, n) => v - seamAt(fl.from)[n]); a = pivots[0].p; b = a.map((v, n) => v + d[n]); }
+    }
+    if (m.type === 'track') {
+      const noseP = y => { const q = sec(y), fN = noseOf(fl, y); return P3(q.X(fN), y, q.p.z); };
+      a = noseP(fl.from); b = noseP(fl.to);
+      const dr = (m.dir ?? 0) * Math.PI / 180;
+      track = [-Math.cos(dr), 0, -Math.sin(dr)];   // aft, and down by dir to the chord
+    }
+    if (!a) { a = seamAt(fl.from); b = seamAt(fl.to); }
+    [a, b] = orient(a, b, te);
+    hinges.push({ name: fl.name, kind: 'flap', side: sg, a, b, idx: idx.flat(), chord, motion: m,
+      ...(pivots ? { pivots } : {}), ...(track ? { track } : {}), ...(fl.deg ? { deg: fl.deg } : {}) });
+  }
 }
