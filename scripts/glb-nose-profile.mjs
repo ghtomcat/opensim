@@ -16,9 +16,14 @@
 
      node scripts/glb-nose-profile.mjs <model.glb> [aircraft.json] [--tol 0.01] [--end 9.0]
           [--mesh fuselage_white] [--glass windows_glass] [--windows-to 6] [--wtol 0.015]
+          [--mask-margin 0.06]
 
    --windows-to  panes ending within this many metres of the nose are the cockpit's
    --wtol        metres: how far a simplified pane outline may stray from the GLB's
+   --mask-margin metres: also print `profile.mask`, the dark surround (the A350's band):
+                 each pane grown by this margin on the skin, the posts between
+                 neighbouring panes (and the centre post) closed, right half. The GLB has no surround: the
+                 margin comes from a photo or drawing.
    --end   metres from the nose where the profile stops; default: 0.5 m ahead of the
            aircraft's first geometry.tailRings station (the profile hands over to them),
            else 9 m.
@@ -36,6 +41,7 @@ const MESH = opt('--mesh', 'fuselage_white');
 const GLASS = opt('--glass', 'windows_glass');
 const WTO  = +opt('--windows-to', 6);
 const WTOL = +opt('--wtol', 0.015);
+const MASK = opt('--mask-margin', null);          // metres: the dark surround around the panes, if given
 let   END  = opt('--end', null);
 const [glbPath, acPath] = args;
 if (!glbPath) { console.error('usage: glb-nose-profile.mjs <model.glb> [aircraft.json] [--tol m] [--end m] [--mesh name]'); process.exit(1); }
@@ -156,6 +162,59 @@ function outline(tks) {
 const windows = [...panes.values()].map(outline)
   .sort((A, B) => Math.min(...A.map(p => p.d)) - Math.min(...B.map(p => p.d)));
 
+/* ── The surround: the panes grown by MASK on the skin, gaps between them closed ──
+   On a 1 cm grid in (d, s) — s the arc from the top centre line, both sides — a point is
+   surround if it lies within MASK + CLOSE of a pane and more than CLOSE from anything
+   that does not (a morphological closing): the band follows each pane's edge at MASK
+   and fills the posts between neighbouring panes (up to 2·(MASK + CLOSE) wide) without
+   bulging over the panes' outer edges. Each grid column must hold one run; its two
+   ends, chained fore-to-aft and back and simplified within WTOL, give the right half. */
+let mask = null;
+if (MASK != null && windows.length) {
+  const m = +MASK, CLOSE = 0.15, G = 0.01;
+  const R = d => { const q = Math.sqrt(d); return (curve.hw(q) + curve.top(q) - curve.zw(q)) / 2; };   // ~ the section's radius
+  const polys = windows.flatMap(W => { const P = W.map(p => ({ d: p.d, s: p.t * Math.PI / 180 * R(p.d) }));
+    return [P, P.map(p => ({ d: p.d, s: -p.s }))]; });
+  const inside = (P, d, s) => { let c = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+      if ((P[i].s > s) !== (P[j].s > s) && d < (P[j].d - P[i].d) * (s - P[i].s) / (P[j].s - P[i].s) + P[i].d) c = !c;
+    return c; };
+  const segD = (d, s, a, b) => { const ex = b.d - a.d, ey = b.s - a.s, L = ex * ex + ey * ey;
+    const u = L ? Math.max(0, Math.min(1, ((d - a.d) * ex + (s - a.s) * ey) / L)) : 0;
+    return Math.hypot(d - a.d - u * ex, s - a.s - u * ey); };
+  const dist = (d, s) => { let best = Infinity;
+    for (const P of polys) { if (inside(P, d, s)) return 0;
+      for (let i = 0; i < P.length; i++) best = Math.min(best, segD(d, s, P[i], P[(i + 1) % P.length])); }
+    return best; };
+  const pad = m + 2 * CLOSE;
+  const all = polys.flat(), d0 = Math.min(...all.map(p => p.d)) - pad, d1 = Math.max(...all.map(p => p.d)) + pad;
+  const s1 = Math.max(...all.map(p => p.s)) + pad;
+  const nd = Math.ceil((d1 - d0) / G) + 1, ns = Math.ceil(2 * s1 / G) + 1, sAt = j => -s1 + j * G;
+  const grown = new Uint8Array(nd * ns);
+  for (let i = 0; i < nd; i++) for (let j = 0; j < ns; j++) grown[i * ns + j] = dist(d0 + i * G, sAt(j)) <= m + CLOSE ? 1 : 0;
+  const k = Math.round(CLOSE / G), disk = [];
+  for (let di = -k; di <= k; di++) for (let dj = -k; dj <= k; dj++) if (di * di + dj * dj <= k * k) disk.push([di, dj]);
+  const band = (i, j) => grown[i * ns + j] && disk.every(([di, dj]) => { const a = i + di, b = j + dj;
+    return a >= 0 && a < nd && b >= 0 && b < ns && grown[a * ns + b]; });
+  const j0 = Math.round(s1 / G);                       // the column index of s = 0
+  const top = [], bot = [];
+  for (let i = 0; i < nd; i++) {
+    let first = -1, last = -1, runs = 0, prev = false;
+    for (let j = j0; j < ns; j++) { const on = band(i, j);
+      if (on && !prev) { runs++; if (first < 0) first = j; } if (on) last = j; prev = on; }
+    if (runs > 1) throw new Error(`surround: ${runs} runs at ${(d0 + i * G).toFixed(2)} m — not one band`);
+    if (runs) { top.push({ d: d0 + i * G, s: sAt(first) }); bot.push({ d: d0 + i * G, s: sAt(last) }); }
+  }
+  const ring = [...top, ...bot.reverse()];
+  const dp = (P, lo, hi, keep) => {                    // Douglas–Peucker, open chain
+    let w = -1, wd = WTOL;
+    for (let i = lo + 1; i < hi; i++) { const e = segD(P[i].d, P[i].s, P[lo], P[hi]); if (e > wd) { wd = e; w = i; } }
+    if (w >= 0) { dp(P, lo, w, keep); keep.add(w); dp(P, w, hi, keep); } };
+  const keep = new Set([0, ring.length - 1, top.length - 1, top.length]);
+  dp(ring, 0, top.length - 1, keep); dp(ring, top.length, ring.length - 1, keep);
+  mask = [...keep].sort((a, b) => a - b).map(i => ring[i]).map(q => ({ d: q.d, t: Math.max(0, q.s / R(q.d) * 180 / Math.PI) }));
+}
+
 const f3 = x => x.toFixed(3).padStart(7);
 console.log(`${glbPath}: ${tris.length} triangles in *${MESH}*, axis at y ${axis.toFixed(3)} m, nose tip ${(tipY - axis).toFixed(3)} m from it`);
 console.log(`sections are two half-ellipses within ${(Math.max(...samples.map(s => s.dev)) * 1000).toFixed(0)} mm (0.05–${END.toFixed(2)} m from the nose)`);
@@ -165,6 +224,8 @@ for (const s of stations) console.log(`  ${s.d.toFixed(2).padStart(7)} m ${f3(s.
 console.log(`\n${windows.length} cockpit panes (right side; outlines within ${WTOL} m):`);
 for (const W of windows) console.log(`  ${W.length} corners, ${Math.min(...W.map(p => p.d)).toFixed(2)}–${Math.max(...W.map(p => p.d)).toFixed(2)} m from the nose, ` +
   `${Math.min(...W.map(p => p.t)).toFixed(1)}–${Math.max(...W.map(p => p.t)).toFixed(1)}° from the top`);
+if (mask) console.log(`surround: ${mask.length} corners, ${Math.min(...mask.map(p => p.d)).toFixed(2)}–${Math.max(...mask.map(p => p.d)).toFixed(2)} m from the nose, ` +
+  `${Math.min(...mask.map(p => p.t)).toFixed(1)}–${Math.max(...mask.map(p => p.t)).toFixed(1)}° (margin ${MASK} m)`);
 if (tipX == null) console.log('\n(no aircraft JSON: vF counted from 0 at the nose tip)');
 const n = x => +(x / NM).toPrecision(6);
 const out = {
@@ -172,6 +233,7 @@ const out = {
   profile: {
     stations: stations.map(s => ({ vF: +((tipX ?? 0) - s.d / NM).toPrecision(8), top: n(s.top), bot: n(s.bot), hw: n(s.hw), zw: n(s.zw) })),
     ...(windows.length ? { windows: windows.map(W => W.map(p => [+((tipX ?? 0) - p.d / NM).toPrecision(8), +p.t.toFixed(2)])) } : {}),
+    ...(mask ? { mask: mask.map(p => [+((tipX ?? 0) - p.d / NM).toPrecision(8), +p.t.toFixed(2)]) } : {}),
   },
 };
 console.log('\nnose.tipCz and nose.profile (NM; window corners [vF, t°]):');
