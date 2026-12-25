@@ -342,7 +342,11 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    `bellyFairing`, …) are computed from `dimensions` at true scale. The outside view's
    world unit is the nautical mile, so 1 mm = 1/1,852,000 model units. Dependent parts
    are parametric: move the wing root and the engines, pylons and flap-track fairings
-   follow; pylons are shaped to fit between nacelle and wing.
+   follow; pylons are shaped to fit between nacelle and wing. The fuselage is a list of
+   rings: `nose.noseRings`, then the optional `geometry.tailRings` (every ring aft of
+   the nose, same format; without it, five fixed rings stretched to `tailX`). With
+   `tailRings` the fin and stabiliser roots sit on the measured fuselage.
+   `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load
 time. `scripts/rescale-aircraft.py <id> --write` (or a calculation when building an
