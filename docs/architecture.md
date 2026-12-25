@@ -435,6 +435,12 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
      (the seam split where its sweep turns by more than 10°) and the spoilers (the
      chordwise cuts short of the trailing edge); chord, motion and stage values are
      added by hand.
+     Nothing of a pod lies inside the wing (2026-12-25, the canvas's painter's order):
+     the measured pods rise into the wing, so a pod vertex above the wing's underside
+     (the planform's `lowerZ`, at rest, under the chord) comes down onto it; a face whose
+     every vertex came down is left out (it lies on the underside), and so is a face that
+     faces up with every vertex under the chord — the wing hides it from above and from
+     below it faces away. The moving part is clipped at rest and moves with its flap.
 
    The builder makes the flap a closed aerofoil from its nose to the trailing edge, cuts
    the wing back to a cove where the nose sits, and lays the spoiler panels over it. The

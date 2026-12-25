@@ -1202,6 +1202,7 @@ export function _buildWB(np, opts = {}) {
     const f0 = F_.length;
     _addSurface(ls);
     _wingRoot = _tailData ? ls.outline.find(o => o.side === 1)?.root : null;
+    _part('flap-track pods');
     _wingFairings(np.wing, _wPl, V_, F_, FC_, surfaces);   // the flap-track pods, part of the wing
     wingFaces = [f0, F_.length];
     for (let i = f0; i < F_.length; i++)
@@ -1296,6 +1297,20 @@ function _wingFairings(wing, pl, V_, F_, FC_, surfaces) {
       if (r.mov) for (let k = 0; k < NR; k++) mv.push(o + k);
       return { o, c: [r.x, side * fd.y, cz], r };
     });
+    /* nothing inside the wing (the canvas has no depth buffer): a vertex above the wing's
+       underside comes down onto it — at rest, where it is under the wing's chord (the moving
+       part follows its flap, the flap's underside is the planform's there) — and a face
+       whose every vertex came down lies on the underside, under the wing: left out. So is
+       a face that faces up with every vertex under the chord: the wing hides it from above,
+       and from below it faces away */
+    const onWing = new Set(), underChord = new Set();
+    for (const Rw of rows) for (let k = 0; k < NR; k++) {
+      const v = V_[Rw.o + k], ay = Math.abs(v[1]), c = pl.chordFrac(ay, v[0]);
+      if (c < 0 || c > 1) continue;
+      underChord.add(Rw.o + k);
+      const zl = pl.lowerZ(ay, c);
+      if (v[2] >= zl) { v[2] = zl; onWing.add(Rw.o + k); }
+    }
     if (mv.length) {
       if (fd.aft.ratio != null) {
         /* its own hinge across the pod at the split, turning ratio × the flap's angle */
@@ -1314,7 +1329,9 @@ function _wingFairings(wing, pl, V_, F_, FC_, surfaces) {
         nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
         mx += p[0] / idx.length; my += p[1] / idx.length; mz += p[2] / idx.length;
       }
+      if (idx.every(v => onWing.has(v))) return;   // on the wing's underside: under the wing
       const out = sgn * (nx * (mx - c[0]) + ny * (my - c[1]) + nz * (mz - c[2]));
+      if ((out < 0 ? -nz : nz) > 0 && idx.every(v => underChord.has(v))) return;   // faces up, under the wing
       F_.push(out < 0 ? [...idx].reverse() : idx); FC_.push(1);
     };
     const ring = Rw => Array.from({ length: NR }, (_, k) => Rw.o + k);
