@@ -263,6 +263,22 @@ export function initOutside() {
 export function setOutsideCamMode(m) { _camMode = m; }
 export function outsideInvalidate()  { /* redraws every frame */ }
 
+/* The camera by numbers — what a drag sets, settable and readable, so a view can be named and
+   come back the same (the sort check's views, display/sort-check.js). mode: 1 chase, 2 side;
+   az, el in degrees (side: az 0 = starboard, + swings toward the nose; el + above, − below);
+   zoom (1 = auto-fit); panX (chase, px). Fields left out keep their value. */
+export function setOutsideView({ mode, az, el, zoom, panX } = {}) {
+  _orbitInitAc = S.aircraft?.id ?? null;   // the aircraft's camera defaults are applied: they don't overwrite these
+  if (mode != null) _camMode = mode;
+  if (az != null) _orbitAz = ((az % 360) + 360) % 360;
+  if (el != null) _orbitEl = Math.max(-85, Math.min(85, el));
+  if (zoom != null) _orbitZoom = zoom;
+  if (panX != null) _orbitPanX = panX;
+}
+export function getOutsideView() {
+  return { mode: _camMode, az: _orbitAz, el: _orbitEl, zoom: _orbitZoom, panX: _orbitPanX };
+}
+
 /* Gear-contact to body-center offset in feet — lifts the terrain camera so gear
    appears to touch the ground rather than sinking into or floating above it.
    Returns 0 when not on ground; vehicle-specific values derived from gear geometry. */
