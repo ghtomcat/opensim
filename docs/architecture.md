@@ -376,6 +376,10 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    that keeps the skin's colour; the canvas draws its door decal at `geo.cabinDoor`. It
    replaces the old `doors` list of vF. `glb-cabin-windows.mjs --doors` measures them
    from the GLB's panel lines: tall seams, as tall as the door on the widest section.
+   The gear (`gear` block) is drawn by the canvas itself, animated
+   (`outside-gear-draw.js`); `outside-gear-mesh.js` builds the same gear, extended, as a
+   mesh (vertices, faces, a colour per face) for the WebGL view. `scripts/glb-gear.mjs`
+   measures its stations and wheel layout.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load
