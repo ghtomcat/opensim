@@ -353,7 +353,7 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
   const nU = fine ? 5 : 3;
 
   /* the spoilers */
-  for (const s of sp) {
+  for (const [pi, s] of sp.entries()) {
     const ys = stationsIn(s.from, s.to);
     const loops = ys.map(y => {
       const q = sec(y), { fA, fB } = cover(y, s), d = dS(q, fA);
@@ -368,7 +368,7 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
     const foot = L => V[L.at(-1)];   // the lower face's front: the hinge
     const [a, b] = orient(foot(idx[0]), foot(idx.at(-1)), V[idx[idx.length >> 1][nU - 1]]);
     const chord = ys.reduce((q, y) => { const qq = sec(y), { fA, fB } = cover(y, s); return q + (fB - fA) * qq.c; }, 0) / ys.length;
-    hinges.push({ name: s.name, kind: 'spoiler', side: sg, a, b, idx: idx.flat(), chord });
+    hinges.push({ name: s.name, kind: 'spoiler', panel: pi + 1, side: sg, a, b, idx: idx.flat(), chord });
   }
 
   /* the cove lips: under the whole bay */

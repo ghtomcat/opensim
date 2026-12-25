@@ -12,7 +12,8 @@ import { getMapReservedRight } from './map.js';
 
 import { computeFaceNormals, _buildRocket, animHinge } from './outside-shared.js';
 import { deflect, moveFlap } from './lifting-surface.js';
-import { wingPlanform, flapTravel } from './wing-planform.js';
+import { wingPlanform, flapTravel, spoilerUp } from './wing-planform.js';
+import { smooth } from './smooth.js';
 import { _buildPP, _acPropFromJson } from './outside-pp.js';
 import {
   _r, _WB_WING_DEFAULT, _WB_NP, _buildWB, _acGeoFromJson, _wbCache, _GV, _LIGHTS_wb
@@ -901,7 +902,15 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
        right aileron's trailing edge up, the left's down */
     const rollCmd  = _wbSurf.length ? Math.max(-1, Math.min(1, (S.rollRate ?? 0) / (S.aircraft?.handling?.rollRate ?? 30))) : 0;
     const ailMax   = S.aircraft?.handling?.aileronMaxDeg ?? 25;
-    if (flap > 0 || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01 || Math.abs(rollCmd) > 0.005) {
+    /* Spoilers (the builder's, kind 'spoiler'): how far each panel stands up — ground
+       spoilers, speed brake, roll, as the aircraft's spoilers block assigns them
+       (wing-planform.js spoilerUp) — eased so they move, not jump; the flap droop beneath */
+    const _splSt  = { speedBrake: sb, wow: S.wow, groundRollT: S.groundRollT, rollCmd };
+    const splUp   = new Map();
+    for (const h of _wbSurf) if (h.kind === 'spoiler')
+      splUp.set(h, smooth(`spoiler:${h.panel}:${h.side}`, spoilerUp(S.aircraft?.spoilers, h.panel, h.side, _splSt), 0.15));
+    const splAny  = [...splUp.values()].some(v => v > 0.05);
+    if (flap > 0 || splAny || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01 || Math.abs(rollCmd) > 0.005) {
       verts = _wbGeo.V_.map(v => v.slice());
       const _bL = _wbGeo.b, _wbV = _wbGeo.V_;
       for (const h of _wbSurf)
@@ -913,7 +922,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
              stage values interpolated at the smoothed flap position */
           moveFlap(verts, h, flapTravel(S.aircraft?.flaps, flap, h.deg), _wbV);
         }
-        else if (h.kind === 'spoiler' && flap > 0) deflect(verts, h, flapTravel(S.aircraft?.flaps, flap).droop * DEG, _wbV);   // drooping with the flaps
+        else if (h.kind === 'spoiler') deflect(verts, h, ((flap > 0 ? flapTravel(S.aircraft?.flaps, flap).droop : 0) - splUp.get(h)) * DEG, _wbV);   // the droop, less what stands it up
         else if (h.kind === 'fairing' && flap > 0) deflect(verts, h, h.ratio * flapTravel(S.aircraft?.flaps, flap).deg * DEG, _wbV);   // a pod's hinged back part
       if (flap > 0) {
         const fa = flap * 15 * DEG;

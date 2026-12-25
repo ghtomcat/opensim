@@ -60,3 +60,29 @@ export function flapTravel(flaps, pos, own = null) {
   const deg = own ? (own[fi] ?? 0) + ((own[f1i] ?? 0) - (own[fi] ?? 0)) * ff : lerp('deg');
   return { deg, travel: lerp('travel'), droop: lerp('droop') };
 }
+
+/** How far a spoiler panel stands up (degrees, before smoothing) — the aircraft's
+    `spoilers` block: `panels` lists which panels (1 … n, root → tip) do each job,
+    `maxDeg` how far each job raises them. st: { speedBrake (0 RET, 1 ARM, 2 FULL), wow,
+    groundRollT (s on the wheels), rollCmd (−1 … 1, the roll rate over the full rate;
+    + rolling right) }; side +1 the right wing.
+    - ground: FULL on the wheels, ramped in over 1.5 s as the physics' lift dump
+    - speedbrake: FULL in the air
+    - roll: up on the wing rolling down, past a tenth of the full rate; on the other
+      wing it takes away from the speed brake
+    The highest job wins; never below 0, never past the largest maxDeg. */
+export function spoilerUp(sp, panel, side, st) {
+  const P = sp?.panels, M = sp?.maxDeg ?? {};
+  if (!P) return 0;
+  const has = k => (P[k] ?? []).includes(panel);
+  const full = (st.speedBrake ?? 0) >= 2;
+  const ground = full && st.wow && has('ground') ? (M.ground ?? 0) * Math.min(1, (st.groundRollT ?? 0) / 1.5) : 0;
+  const brake = full && !st.wow && has('speedbrake') ? (M.speedbrake ?? 0) : 0;
+  let roll = 0;
+  if (has('roll')) {
+    const r = side * (st.rollCmd ?? 0), mag = Math.max(0, Math.min(1, (Math.abs(r) - 0.1) / 0.9));
+    roll = Math.sign(r) * mag * (M.roll ?? 0);
+  }
+  const top = Math.max(M.ground ?? 0, M.speedbrake ?? 0, M.roll ?? 0);
+  return Math.max(0, Math.min(top, Math.max(ground, brake + roll)));
+}
