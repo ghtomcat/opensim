@@ -9,7 +9,7 @@ import { _m15r } from './outside-mig15.js';
    Per-face affine mapping: each visible face gets its own SVG→screen
    transform derived from UV coordinates, eliminating cylinder distortion.
    Fallback to bounding-box for decals without placement.               */
-export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, camSide = 0, faceBr = null, wCol = null) {
+export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, camSide = 0, faceBr = null, wCol = null, finFaces = null) {
   /* Shade a CSS hex fill by a face brightness (warm sun tint), so painted decals pick up
      the same per-face lighting as the fuselage instead of reading as flat colour. */
   let _shadeBr = 1;
@@ -172,7 +172,16 @@ export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, cam
            UV chirality — skip them. They're the only col-2 faces with a vertex *exactly*
            on the y=0 centreline; the airfoil's own LE/TE verts are thin but non-zero, so
            the threshold must stay below them (a thin fin can put a TE vert at ~1e-5). */
-        if (FC_[fi] === 2 && verts && fv.some(vi => Math.abs(verts[vi][1]) < 1e-6)) continue;
+        /* A fin from the lifting-surface builder (wbGeo.finFaces) keeps its LE and TE on
+           the centreline by design: there skip only the faces turned edge-on to the fin's
+           plane (the hinge's spar faces, the surface's end caps, the tip) */
+        const _ff = finFaces;
+        if (_ff && fi >= _ff[0] && fi < _ff[1]) {
+          const a = verts[fv[0]], b = verts[fv[1]], c = verts[fv[2]];
+          const ux = b[0]-a[0], uy = b[1]-a[1], uz = b[2]-a[2], vx = c[0]-a[0], vy = c[1]-a[1], vz = c[2]-a[2];
+          const nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+          if (Math.abs(ny) < 0.3 * Math.hypot(nx, ny, nz)) continue;
+        } else if (FC_[fi] === 2 && verts && fv.some(vi => Math.abs(verts[vi][1]) < 1e-6)) continue;
 
         /* Vertex → UV ∈ [0,1]×[0,1] (placement quad, or unrolled-fuselage cylinder) */
         _shadeBr = faceBr ? faceBr(fi) : 1;   // per-face lighting → shade the decal like the skin
@@ -675,7 +684,7 @@ export function drawMarkingsAndLivery(rc) {
   /* Livery decals — SVG paths mapped onto named surfaces. Cylindrical bases (red nose)
      were already drawn earlier, under the cockpit windows. */
   const _livDecals = (S.aircraft?.livery?.decals ?? []).filter(d => !d.cylindrical);
-  if (_livDecals.length) _drawLiveryDecals(ctx, _livDecals, pts, verts, FC_, F_, project, camSide, _decalBr, _wCol);
+  if (_livDecals.length) _drawLiveryDecals(ctx, _livDecals, pts, verts, FC_, F_, project, camSide, _decalBr, _wCol, _wbGeo?.finFaces);
 
   /* Rudder gap line — thin black outline around the rudder (hinge line · tip · TE · root)
      on whichever side of the fin faces the camera. Drawn after the livery so the gap

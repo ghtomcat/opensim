@@ -988,7 +988,7 @@ export function _buildWB(np, opts = {}) {
      the fin, which the Swiss cross is drawn on); geo.rudderRim outlines the rudder on
      each face for the livery's gap line. */
   const surfaces = [];
-  let rudderRim = null;
+  let rudderRim = null, finFaces = null;
   const _addSurface = ls => {
     const o = V_.length;
     V_.push(...ls.V);
@@ -1008,6 +1008,7 @@ export function _buildWB(np, opts = {}) {
   if (_vsNew) {
     const ls = buildLiftingSurface(np.vstab, { vertical: true, fine: !!opts.fineSurfaces, col: 2,
       seat: _tailData ? x => _fusAt(x).top : null });
+    finFaces = [F_.length, F_.length + ls.F.length];   // the livery maps vtail decals onto these
     _addSurface(ls);
     /* the outline's tip at the top of the fin's control surface (below the rounded tip,
        whose last station has little chord left), else at the tip */
@@ -1041,7 +1042,7 @@ export function _buildWB(np, opts = {}) {
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, ey: np.ey, ez, wing: np.wing, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, ey: np.ey, ez, wing: np.wing, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,

@@ -360,9 +360,12 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    `deflect()` in both renderers. The A350's elevator follows the pitch acceleration
    (the stabiliser trims, so it stands near neutral in steady flight), its rudder
    what the yaw model turns it by (pedals + trim + TAC, to `handling.rudderMaxDeg`).
-   A station-form fin includes its dorsal fillet (no `dorsalFillet` block); the Swiss
-   cross sits on its outline up to the rudder's top, the livery's gap line on the
-   rudder's own outline (`geo.rudderRim`). `scripts/glb-surface.mjs` measures the
+   A station-form fin includes its dorsal fillet (no `dorsalFillet` block); `vtail`
+   livery decals map onto its faces (`geo.finFaces`, the hinge's edge-on faces left
+   out) and turn with the rudder — the A350's Swiss tail is one: the fin white, the red
+   band and the cross as SVG in centimetres on a placement in the fin's plane; the
+   outline anchors (b+8..11, up to the rudder's top) remain for the screen-drawn cross
+   of the other fins, the livery's gap line follows `geo.rudderRim`. `scripts/glb-surface.mjs` measures the
    block from a GLB (`--vertical` for a fin): the span rows, and the hinge from the
    panel lines.
    The optional `nose.profile` is the lofted nose: four curves along the fuselage, as the
