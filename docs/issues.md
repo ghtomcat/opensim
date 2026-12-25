@@ -936,6 +936,13 @@ The header describes the recorder as "tamper-evident". The download appends `{ t
 
 **Fix.** Keep `renderTerrain()` as an orchestrator over a shared view object (projection, pose, time of day, DPR) and move each layer into its own function/module: `sky`, `celestial`, `globe`, `ground`, `water`, `nightLights`, `airport/*` (runways, lights, signs, buildings), `weather` (clouds, haze), `cockpitOverlay`. Behaviour-preserving first, checked with before/after screenshots per camera mode. **Done when.** No function in `terrain.js` above ~300 lines; the outside views match the pre-split screenshots.
 
+### The airliners' main gear hangs from the old belly-fairing lobe, not from the wing
+*Found 2026-12-25 · `display/belly-fairing.js` (`bodyLowerZ`), `outside-gear-draw.js`, `outside-gear-mesh.js`, `outside.js` (the gear height)*
+
+The main gear's strut top, its bay doors' outer edge and the aircraft's height on its wheels sit on `bodyLowerZ` at `gear.main.y`. That is outboard of the belly fairing (A350: 5.31 m against the fairing's 3.0 m). There the legacy lobe's formula clamps to the lobe's middle height (A350: −1.45 m), which happens to stand in for the wing's underside, and the gear length is tuned to it. The A350's skin now comes from the fairing's stations; its old `fromX`/`toX`/`maxWidth`/`maxDepth` stay in the file only so the gear doesn't move.
+
+**Fix.** Hang the main gear from the wing's measured underside at its station (`wingPlanform(wing).lowerZ`), and the bay doors from the fairing's stations inboard of the wall; then check the height on the wheels against the DWG's ground line and drop the four legacy numbers. **Done when.** No airliner's gear reads `fromX`/`maxWidth`/`maxDepth`; the A350 stands at the DWG's height.
+
 ### Prop and warbird 3D models are code, not data
 *Found 2026-10-11 · `display/outside-c172.js`, `outside-b109.js`, `outside-f4u.js`, `outside-mig15.js` (+ `outside-pp.js`)*
 

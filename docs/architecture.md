@@ -477,6 +477,61 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    measures its stations and wheel layout.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
+   **The belly fairing is part of the fuselage (built 2026-12-25).** The canvas renderer
+   has no depth buffer: it paints faces farthest first by their mean depth. Two surfaces
+   that cross — a fairing shell laid over the fuselage, a pylon buried in a nacelle — get
+   painted in the wrong order wherever they cross, and no sort key fixes that for every
+   view. So the rule for parts that meet: nothing buried, nothing overlapping — one skin,
+   or parts clipped to what they meet (the pylon is clipped to the nacelle and the wing's underside). The check is
+   `display/sort-check.js` (the real frame, rasterized in painter's order and with a depth
+   buffer; `checkViews` runs eight fixed views through `setOutsideView`).
+   The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
+   bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
+   back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
+   takes only the lobe from the GLB and makes the join itself.
+   `bellyFairing` in the station form (metres; x from the nose, z from the fuselage axis):
+
+   ```json
+   "bellyFairing": { "source": "…", "from": 20.5, "to": 41.5,
+     "stations": [ { "x": 31.25, "keel": -3.64, "width": 3.01, "wallZ": -2.16, "n": 3.4 }, … ] }
+   ```
+
+   | Field | Meaning |
+   |---|---|
+   | `from`, `to` | where the plain fuselage is again, ahead and behind |
+   | `keel` | the lowest point's height |
+   | `width` | the widest half-width (on the A350 the fuselage's own, 3.0 m) |
+   | `wallZ` | where the side turns vertical |
+   | `n` | the lobe's super-ellipse exponent: \|y/width\|ⁿ + \|(z − wallZ)/(keel − wallZ)\|ⁿ = 1 below `wallZ` (2 round … 3.4 flat-bottomed) |
+
+   **The blend (the builder's, not data).** From (`width`, `wallZ`) the side runs straight
+   up (vertical tangent) to the fuselage point where the fuselage's half-width equals the
+   wall's — the widest point if the wall is wider — and joins it with the fuselage's own
+   tangent there (a cubic Hermite in y, z). Mid-fairing the wall and the fuselage are both
+   3.0 m wide, so the side rises nearly straight into it; at the narrow ends the join comes
+   lower (at 37.75 m, wall 2.55 m: about 1.6 m below the axis).
+   **One skin.** Each station (and a plain ring at `from` and `to`) becomes a fuselage ring;
+   at each of the tube's sides the ring takes the larger of the fuselage and the fairing,
+   along the side's own direction from the ring's centre. The rings carry the fuselage's
+   ellipse as before (the windows, doors and `_fusAt` read it); `_fusHalfW` (where the
+   stabiliser seats) takes the larger too. The wing in the station form does not seat on
+   it yet: its root station (y 2.0 m) lies inside the fuselage — part of the remaining
+   wing/fuselage sort pairs. The legacy lobe (`fromX`/`toX`/`maxWidth`/`maxDepth`) stays
+   for aircraft without stations; the A350 keeps those four numbers for the gear alone
+   (`bodyLowerZ` in `display/belly-fairing.js`, shared by the gear's doors, mesh and
+   height): outboard of the lobe they clamp to a height that stands in for the wing's
+   underside, where the main gear really hangs — `docs/issues.md`.
+   Sort check after it (wrong pixels, %, the eight views): 0.28→0.25, 0.74→0.36,
+   0.57→0.27, 1.31→0.17, 0.64→0.27, 2.49→0.43, 1.78→1.06, 0.68→0.71; no fuselage/fairing
+   pairs left.
+   `scripts/glb-belly-fairing.mjs` measures the stations: sections every 0.25 m of the
+   fuselage mesh, the shell outside the plain ellipse (by 3 %), `wallZ` and `n` fitted
+   together (a running median over ±0.5 m — a vertical wall holds `wallZ` loosely), the
+   stations interpolation needs kept (3 cm). A350: 23 stations, 20.75 → 41.25 m; lobe fit
+   1–3.5 cm mid-fairing, 5–11 cm at the tapered back.
+   Cost, measured before building (25 plain rings in the running canvas, interleaved):
+   +0.3–0.6 ms of the aircraft's 5.4–6.8 ms build + sort + fill, ~+8 %.
+
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load
 time. `scripts/rescale-aircraft.py <id> --write` (or a calculation when building an
 aircraft) writes the derived values into the render fields. The renderer

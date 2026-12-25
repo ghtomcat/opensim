@@ -15,29 +15,13 @@
    axleSpacing apart) of two tyres each (wheelSpacing apart).
    ═══════════════════════════════════════════════════════════════ */
 
+import { bodyLowerZ } from './belly-fairing.js';
+
 const TYRE = [40, 45, 55], HUB = [176, 183, 196];
 const STRUT = [70, 80, 96], PISTON = [200, 212, 226], COLLAR = [50, 58, 72];
 
-/** The lower surface of the body at station x, lateral y (NM): the fuselage circle,
-    or the belly fairing's super-ellipse where x is inside it — as the canvas's gear
-    (outside-gear-draw.js, _bodyLowerZ) takes it. */
-export function bodyLowerZ(ac, r, x, y) {
-  let z = -Math.sqrt(Math.max(0, r * r - y * y));
-  const bf = ac?.bellyFairing;
-  if (bf && bf.fromX != null && x <= bf.fromX && x >= bf.toX) {
-    const prog = (bf.fromX - x) / (bf.fromX - bf.toX), ramp = 0.26;
-    let t = prog < ramp ? prog / ramp : prog > 1 - ramp ? (1 - prog) / ramp : 1;
-    t = t < 1 ? t * t * (3 - 2 * t) : 1;
-    const maxHW = bf.maxWidth ?? r, depth = bf.maxDepth ?? 0;
-    const halfW = r + t * (maxHW - r);
-    const ztop = r * (1 - 0.78 * t), zbot = -(r + t * depth);
-    const Vz = (ztop - zbot) * 0.5, czf = (ztop + zbot) * 0.5, nExp = 2 + t * 1.1;
-    const yn = Math.min(1, Math.abs(y) / halfW);
-    const zf = czf - Vz * Math.pow(Math.max(0, 1 - Math.pow(yn, nExp)), 1 / nExp);
-    if (zf < z) z = zf;
-  }
-  return z;
-}
+/** The lower surface of the body at station x, lateral y (NM): display/belly-fairing.js */
+export { bodyLowerZ };
 
 /** The gear, extended: { V_, F_, COL_ (an [r, g, b] per face), wheels: [{ c, r }] } —
     or null for an aircraft whose gear is not the procedural airliner gear (fixed gear,

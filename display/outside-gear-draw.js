@@ -2,6 +2,7 @@
    real-3-D), axle pairs, lit 3-D tubes, strut/actuator rods. Extracted from
    outside.js; pure functions over the caller's project / rotateNormal / litBr
    closures and the painter's faces list. */
+import { bodyLowerZ, fairingHalfWidth } from './belly-fairing.js';
 import { S } from '../core/state.js';
 import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
 import { wingPlanform } from './wing-planform.js';
@@ -338,24 +339,7 @@ export function drawLandingGear(rc) {
   /* Lower body-surface z at station x, lateral y — the belly-fairing super-ellipse
      lobe where x falls inside the fairing span, else the bare fuselage circle.
      Mirrors the fairing math in outside-wb.js so the gear bay doors hug the skin. */
-  const _bfG = S.aircraft?.bellyFairing;
-  const _bodyLowerZ = (x, y) => {
-    const rr = _gwR;
-    let z = -Math.sqrt(Math.max(0, rr*rr - y*y));      // bare fuselage circle
-    if (_bfG && _bfG.fromX != null && x <= _bfG.fromX && x >= _bfG.toX) {
-      const prog = (_bfG.fromX - x) / (_bfG.fromX - _bfG.toX), ramp = 0.26;
-      let t = prog < ramp ? prog/ramp : prog > 1-ramp ? (1-prog)/ramp : 1;
-      t = t < 1 ? t*t*(3-2*t) : 1;
-      const maxHW = _bfG.maxWidth ?? rr, depth = _bfG.maxDepth ?? 0;
-      const halfW = rr + t*(maxHW - rr);
-      const ztop = rr*(1 - 0.78*t), zbot = -(rr + t*depth);
-      const Vz = (ztop-zbot)*0.5, czf = (ztop+zbot)*0.5, nExp = 2 + t*1.1;
-      const yn = Math.min(1, Math.abs(y)/halfW);
-      const zf = czf - Vz * Math.pow(Math.max(0, 1 - Math.pow(yn, nExp)), 1/nExp);
-      if (zf < z) z = zf;
-    }
-    return z;
-  };
+  const _bodyLowerZ = (x, y) => bodyLowerZ(S.aircraft, _gwR, x, y);
   /* A bay door = a curved panel flush with the lower skin, sampled along x so it
      follows the fairing/fuselage curvature. Nudged a hair proud to avoid z-fight. */
   const _drawBayDoor = (xF, xA, y0, y1, col, tag) => {
@@ -555,7 +539,7 @@ export function drawLandingGear(rc) {
       const _ssWingZ = (ya) => ya <= _ssBrk
         ? _ssZR + (ya - _ssWR) / Math.max(_ssBrk - _ssWR, 1e-9) * (_ssZB - _ssZR)
         : _ssZB + (ya - _ssBrk) / Math.max((_ssWg.span ?? 0.0267) - _ssBrk, 1e-9) * (_ssZT - _ssZB);
-      const _ssTopY = S.aircraft?.bellyFairing?.maxWidth ?? _gwR;   // wing ↔ fairing meeting edge
+      const _ssTopY = fairingHalfWidth(S.aircraft, _gMx) ?? _gwR;   // wing ↔ fairing meeting edge
       /* a wing in the station form: its measured underside at the gear's station */
       const _ssPl   = wingPlanform(_ssWg);
       const _ssTopZ = _ssPl ? _ssPl.lowerZ(_ssTopY, _ssPl.chordFrac(_ssTopY, _gMx)) : _ssWingZ(_ssTopY);

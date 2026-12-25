@@ -1,5 +1,6 @@
 /* OpenSim — display/outside-wb.js
    Wide-body jet geometry (A220/A340/A350/B737/E190). */
+import { fairingOutlineNM, radiusAlong, halfWidthAt } from './belly-fairing.js';
 import { buildTube, buildWingSurface, computeFaceNormals } from './outside-shared.js';
 import { buildLiftingSurface, rotate } from './lifting-surface.js';
 import { wingPlanform } from './wing-planform.js';
@@ -99,13 +100,40 @@ export function _buildWB(np, opts = {}) {
      the five legacy rings stretched to tailX. With data rings the fin and stabiliser
      roots sit on the measured fuselage (_fusAt); without, on the legacy full radius r. */
   const _tailData = Array.isArray(np.tailRings) && np.tailRings.length > 0;
-  const tailRings = _tailData ? np.tailRings : [
+  const _tailRings0 = _tailData ? np.tailRings : [
     { vF:        0.001, r: r,    col: 0 },              // ring nNose+0: wing-stn (fixed)
     { vF: -0.010 * ts,  r: r,    col: 0 },              // ring nNose+1: rear
     { vF: -0.014 * ts,  ry: r, rz: r*0.88, col: 0, cz: r*0.12 }, // ring nNose+2: full width, belly rises
     { vF: -0.017 * ts,  ry: r, rz: r*0.65,         cz: r*0.35 }, // ring nNose+3: full width, belly rises
     { vF: -0.0205 * ts, ry: r*0.28, rz: r*0.22, cz: r*0.70 }, // ring nNose+4: APU exhaust, belly risen
   ];
+  /* The belly fairing in the station form is part of the fuselage (docs/architecture.md
+     §3.4): a ring at each station — and a plain one at `from` and `to` — carrying the
+     fuselage's ellipse there (so _fusAt, the windows and doors read the plain fuselage)
+     plus `bfLine`, the fairing's outline; after the tube is built, each such ring's
+     vertices move out to the outline where it lies outside the fuselage. */
+  const _bf = np.bellyFairing?.stations?.length >= 2 ? np.bellyFairing : null;
+  const tailRings = _bf ? (() => {
+    const R0 = _tailRings0, M = 1852;
+    const at = vF => {   // the plain fuselage ring at vF, interpolated between the data rings
+      for (let i = 0; i < R0.length - 1; i++) {
+        const a = R0[i], c = R0[i + 1];
+        if (vF <= a.vF && vF >= c.vF) {
+          const t = (a.vF - vF) / Math.max(a.vF - c.vF, 1e-12), L = (u, v) => u + (v - u) * t;
+          const ry = L(a.ry ?? a.r, c.ry ?? c.r), rz = L(a.rz ?? a.r, c.rz ?? c.r);
+          return { vF, ry, rz, rzTop: L(a.rzTop ?? a.rz ?? a.r, c.rzTop ?? c.rz ?? c.r), cz: L(a.cz ?? 0, c.cz ?? 0), col: a.col ?? 0 };
+        }
+      }
+      return null;
+    };
+    const xs = [_bf.from, ..._bf.stations.map(st => st.x), _bf.to].filter(x => x != null);
+    const add = xs.map(x => {
+      const g = at(np.tipX - x / M);
+      if (g && x !== _bf.from && x !== _bf.to) g.bfLine = fairingOutlineNM(_bf, np.tipX, g.vF, g);
+      return g;
+    }).filter(Boolean);
+    return [...R0, ...add].sort((a, b) => b.vF - a.vF);
+  })() : _tailRings0;
   const _allRings = [...np.noseRings, ...tailRings];   // nose → tail, vF decreasing
   /* The fuselage at station x, interpolated between rings: half-width, centre, top */
   const _ringP = g => ({ ry: g.ry ?? g.r, cz: g.cz ?? 0, top: (g.cz ?? 0) + (g.rzTop ?? g.rz ?? g.r), bot: (g.cz ?? 0) - (g.rz ?? g.r) });
@@ -242,6 +270,16 @@ export function _buildWB(np, opts = {}) {
                   : (tLE - _wgSb) - _wgRake;
   const nTotal = nNose + tailRings.length;   // nose rings + tail rings (5 legacy, or the data's)
   const { V_, F_, FC_, E_, rb } = buildTube(N, _allRings);
+  /* the belly fairing's rings: out to the fairing's outline where it lies outside the fuselage */
+  _allRings.forEach((g, ri) => {
+    if (!g.bfLine) return;
+    const cz = g.cz ?? 0;
+    for (let si = 0; si < N; si++) {
+      const v = V_[rb[ri] + si], dy = v[1], dz = v[2] - cz, rho = Math.hypot(dy, dz);
+      const rf = radiusAlong(g.bfLine, cz, dy, dz);
+      if (rf > rho) { v[1] = dy * rf / rho; v[2] = cz + dz * rf / rho; }
+    }
+  });
 
   const noseTip = V_.length;  V_.push([np.tipX, 0, np.tipCz ?? 0]);
   const tailTip = V_.length;  V_.push([tailX, 0, _tailData ? (tailRings.at(-1).cz ?? 0) : r * 0.70]);
@@ -399,7 +437,9 @@ export function _buildWB(np, opts = {}) {
   /* The fuselage half-width at station x and height z (elliptic section, measured rings) */
   const _fusHalfW = (x, z) => {
     const f = _fusAt(x), dz = z - f.cz, rz = dz >= 0 ? f.top - f.cz : f.cz - f.bot;
-    return f.ry * Math.sqrt(Math.max(0, 1 - (dz / Math.max(rz, 1e-9)) ** 2));
+    const hw = f.ry * Math.sqrt(Math.max(0, 1 - (dz / Math.max(rz, 1e-9)) ** 2));
+    const line = _bf && dz < 0 ? fairingOutlineNM(_bf, np.tipX, x, { ry: f.ry, rz: f.cz - f.bot, cz: f.cz }) : null;
+    return line ? Math.max(hw, halfWidthAt(line, z)) : hw;   // the belly fairing where it is wider
   };
   let _hsRY, _hsRZ, _hsHY, _hsHZ, _hsTEY, _hsTEZ;
   if (_hd) {
@@ -876,7 +916,7 @@ export function _buildWB(np, opts = {}) {
      it morphs from the plain fuselage circle at the fore/aft ends to the full lobe
      across a flat-topped envelope so it sits along the whole wing box. */
   const bf = np.bellyFairing;
-  if (bf && bf.fromX != null && bf.toX != null) {
+  if (!_bf && bf && bf.fromX != null && bf.toX != null) {   // the legacy lobe (no stations)
     const maxHW = bf.maxWidth ?? r, depth = bf.maxDepth ?? 0, nF = 16, ramp = 0.26;
     const fRows = [];
     for (let i = 0; i <= nF; i++) {

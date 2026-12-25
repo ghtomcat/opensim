@@ -4,6 +4,7 @@
    Aircraft = flat-shaded 3-D wireframe (painter's algorithm).
    ═══════════════════════════════════════════════════════════════ */
 
+import { bodyLowerZ } from './belly-fairing.js';
 import { S } from '../core/state.js';
 import { throttleFrac } from '../core/engine.js';
 import { registerActions, observeKeys } from '../core/keymap.js';
@@ -307,20 +308,7 @@ function _bodyCentreFt() {                               // fuselage centre abov
   const gMx = _g.main?.x ?? -0.001, gMy = _g.main?.y ?? 0.0020;
   const _ml = _g.main?.len ?? 0.0032;
   const _mt = _g.main?.tireR ?? rr * 0.16;
-  let bz = -Math.sqrt(Math.max(0, rr*rr - gMy*gMy));   // bare fuselage circle at the gear y
-  const bf = S.aircraft?.bellyFairing;
-  if (bf && bf.fromX != null && gMx <= bf.fromX && gMx >= bf.toX) {
-    const prog = (bf.fromX - gMx) / (bf.fromX - bf.toX), ramp = 0.26;
-    let t = prog < ramp ? prog/ramp : prog > 1-ramp ? (1-prog)/ramp : 1;
-    t = t < 1 ? t*t*(3-2*t) : 1;
-    const maxHW = bf.maxWidth ?? rr, depth = bf.maxDepth ?? 0;
-    const halfW = rr + t*(maxHW - rr);
-    const ztop = rr*(1 - 0.78*t), zbot = -(rr + t*depth);
-    const Vz = (ztop-zbot)*0.5, czf = (ztop+zbot)*0.5, nExp = 2 + t*1.1;
-    const yn = Math.min(1, Math.abs(gMy)/halfW);
-    const zf = czf - Vz * Math.pow(Math.max(0, 1 - Math.pow(yn, nExp)), 1/nExp);
-    if (zf < bz) bz = zf;
-  }
+  const bz = bodyLowerZ(S.aircraft, rr, gMx, gMy);   // the fuselage, or the belly fairing below it
   return (Math.abs(bz) + _ml + _mt) / FT_NM;
 }
 function _groundOffsetFt() {                             // fuselage centre above the wheels (S.alt tracks the wheels)
