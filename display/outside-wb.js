@@ -962,25 +962,37 @@ export function _buildWB(np, opts = {}) {
        (cowl, nozzle exit, plug), the spinner — and the fan's disc, dark both ways (the 2-D fan face
        paints over it from the front; from behind it closes the duct) */
     const NL = opts.fineSurfaces ? 48 : NE;
+    const _py = np.pylon;
+    /* with a pylon, the shell and core rings get two more vertices where the pylon's walls meet
+       them (half-width hw at that x): the faces under the pylon and beside it are separate faces,
+       so each sorts by its own depth — one face half under, half beside the pylon can't */
+    const _pyHW = _py ? (xm => radiusAt(_py.halfWidth, xm)) : null;
+    const _angles = (x, rr, seam) => {
+      const a = []; for (let k = 0; k < NL; k++) a.push(k / NL * Math.PI * 2);
+      if (!seam || !_pyHW) return a;
+      const t = Math.asin(Math.min(_pyHW(x * 1852) / Math.max(rr, 1e-12), Math.sin(0.8 * Math.PI * 2 / NL)));
+      return [0, t, ...a.slice(1), Math.PI * 2 - t];
+    };
     for (const _ec of _nac ? _engCfg : []) {
       const { yc, ys, xs: _xs } = _ec, zc = _ec.ez, x0 = _xs[0];
-      const ring = (x, rr) => {
+      const ring = (x, rr, seam = false) => {
         const r0 = V_.length;
-        for (let k = 0; k < NL; k++) { const th = k / NL * Math.PI * 2; V_.push([x0 - x, yc + Math.sin(th) * rr * ys, zc + Math.cos(th) * rr]); }
+        for (const th of _angles(x, rr, seam)) V_.push([x0 - x, yc + Math.sin(th) * rr * ys, zc + Math.cos(th) * rr]);
         return r0;
       };
-      const lathe = line => {
-        let a = ring(line[0][0], line[0][1]);
+      const lathe = (line, seam = false) => {
+        const n = _angles(1, 1, seam).length;
+        let a = ring(line[0][0], line[0][1], seam);
         for (let i = 1; i < line.length; i++) {
-          const nb = ring(line[i][0], line[i][1]);
-          for (let k = 0; k < NL; k++) {
-            const kj = (k + 1) % NL;
+          const nb = ring(line[i][0], line[i][1], seam);
+          for (let k = 0; k < n; k++) {
+            const kj = (k + 1) % n;
             F_.push(ys > 0 ? [a+k, a+kj, nb+kj, nb+k] : [a+k, nb+k, nb+kj, a+kj]); FC_.push(line[i][2]);
           }
           a = nb;
         }
       };
-      lathe(_nac.shell); lathe(_nac.core); lathe(_nac.spinner);
+      lathe(_nac.shell, true); lathe(_nac.core, true); lathe(_nac.spinner);
       const fd = ring(_nac.fan.x, _nac.innerAt(_nac.fan.x));
       F_.push(cap(fd, ys > 0, NL)); FC_.push(10);
       F_.push(cap(fd, ys < 0, NL)); FC_.push(10);
@@ -988,13 +1000,38 @@ export function _buildWB(np, opts = {}) {
     /* a measured pylon (aircraft.pylon — scripts/glb-engine.mjs): lofted through the stations of its
        top, bottom and half-width lines (metres, x aft of the lip, z above the engine's axis) — a box
        section, its corners chamfered in the fine build; both ends capped */
-    const _py = np.pylon;
     _part('pylon');
+    /* The pylon is clipped to what it meets, so none of it is buried (a buried face paints over
+       what hides it — there's no depth buffer): its bottom to the nacelle's outside (behind the
+       trailing edge, the core cowl and the plug), its top, from the wing's leading edge aft, to the
+       wing's underside — each taken at the pylon's walls. Stations: the measured lines', the
+       nacelle's, the trailing edge's step, the leading edge, the underside every half metre. */
+    const _nm = np.nacelle;
+    const _surf = _nm ? (xm => {   // the nacelle's surface height under the pylon's wall at xm (metres above the axis)
+      const xTE = _nm.outer.at(-1)[0], xN = _nm.core.at(-1)[0];
+      const r = xm <= xTE ? radiusAt(_nm.outer, xm) : xm <= xN ? radiusAt(_nm.core, xm) : radiusAt(_nm.plug, xm);
+      const hw = radiusAt(_py.halfWidth, xm);
+      return r > hw ? Math.sqrt(r * r - hw * hw) : -Infinity;
+    }) : null;
     for (const _ec of _py ? _engCfg : []) {
       const { yc, ys, xs: _xs } = _ec, zc = _ec.ez, x0 = _xs[0], M = 1 / 1852;
-      const xsP = [...new Set([..._py.top, ..._py.bottom, ..._py.halfWidth].map(p => p[0]))].sort((a, b) => a - b);
+      const xA = _py.halfWidth[0][0], xB = _py.halfWidth.at(-1)[0], inP = x => x > xA && x < xB;
+      const pl = _wPl ? _wPl.at(yc) : null, xLE = pl ? (x0 - pl.le) / M : Infinity, xTEw = pl ? (x0 - pl.te) / M : Infinity;
+      const wingLow = xm => {   // the wing's underside at the pylon's walls (metres above the axis), aft of its LE
+        if (!pl || xm < xLE || xm > xTEw) return Infinity;
+        const X = x0 - xm * M, hw = radiusAt(_py.halfWidth, xm) * M;
+        return Math.min(...[yc - hw, yc + hw].map(y => (_wPl.lowerZ(y, _wPl.chordFrac(y, X)) - zc) / M));
+      };
+      const extra = [];
+      if (_nm) { for (const L of [_nm.outer, _nm.core, _nm.plug]) for (const [x] of L) extra.push(x);
+                 extra.push(_nm.outer.at(-1)[0] + 0.001, _nm.core.at(-1)[0] + 0.001); }
+      if (pl) { extra.push(xLE - 0.001, xLE); for (let x = xLE + 0.5; x < Math.min(xB, xTEw); x += 0.5) extra.push(x); }
+      const xsP = [...new Set([..._py.top, ..._py.bottom, ..._py.halfWidth].map(p => p[0]).concat(extra.filter(inP)))].sort((a, b) => a - b);
       const rings = xsP.map(x => {
-        const hw = radiusAt(_py.halfWidth, x) * M, zt = zc + radiusAt(_py.top, x) * M, zb = zc + radiusAt(_py.bottom, x) * M;
+        let bot = radiusAt(_py.bottom, x), tp = radiusAt(_py.top, x);
+        if (_surf) bot = Math.max(bot, _surf(x));
+        tp = Math.max(Math.min(tp, wingLow(x)), bot);
+        const hw = radiusAt(_py.halfWidth, x) * M, zt = zc + tp * M, zb = zc + bot * M;
         const X = x0 - x * M, Y = s => yc + s * hw * ys, r0 = V_.length;
         if (opts.fineSurfaces) {   // chamfered: top → +y side → bottom → −y side, as the nacelle's rings run
           const c = Math.min(hw * 0.45, (zt - zb) * 0.25), cy = c / Math.max(hw, 1e-12);
