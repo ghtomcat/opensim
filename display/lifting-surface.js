@@ -10,9 +10,11 @@
                winglet's; default 0, an upright section). A vertical
                surface (opts.vertical, the fin): [{ z, le, te, y, t }] — the span up z,
                the chord line off the centreline by y (default 0)
-     surfaces  [{ name, from, to, hinge: [f0, f1] }]  a control surface over the span
-               from → to; its hinge a straight line through the chord fractions f0 at
-               `from` and f1 at `to` (beyond the stations, of the end station's chord)
+     surfaces  [{ name, kind, from, to, hinge: [f0, f1] }]  a control surface over the
+               span from → to; its hinge a straight line through the chord fractions f0
+               at `from` and f1 at `to` (beyond the stations, of the end station's
+               chord); kind (optional: aileron …) passed on to its hinges. Neighbours
+               may share an end — each turns on its own (their hinges should meet there)
 
    The section is the symmetric NACA four-digit thickness form with a closed trailing
    edge (the GLB sections are symmetric, thickest at ~30 % chord). Every station is cut
@@ -30,7 +32,7 @@
      col     colour slot of the surface                               default 3
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
-   points; hinges [{ name, side, a, b, idx, rim }]: the axis a → b (a positive turn
+   points; hinges [{ name, kind?, side, a, b, idx, rim }]: the axis a → b (a positive turn
    about it moves the trailing edge down — a fin's to the left, −y), the vertices that
    turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
    tip TE, tip hinge; up = +z, a fin's +y). Turn them with deflect().                 */
@@ -62,7 +64,7 @@ export function buildLiftingSurface(spec, opts = {}) {
     const p0 = at(s.from), p1 = at(s.to);
     const x0 = p0.le - s.hinge[0] * (p0.le - p0.te), x1 = p1.le - s.hinge[1] * (p1.le - p1.te);
     const hx = y => x0 + (y - s.from) / (s.to - s.from) * (x1 - x0);
-    return { name: s.name, y0: Math.max(yR, s.from), y1: Math.min(yT, s.to), hx };
+    return { name: s.name, kind: s.kind, y0: Math.max(yR, s.from), y1: Math.min(yT, s.to), hx };
   }).filter(s => s.y1 > s.y0);
 
   /* the stations, with one added at each surface end inside the span */
@@ -75,15 +77,16 @@ export function buildLiftingSurface(spec, opts = {}) {
      the fraction at the nearest surface end (0.7 with no surfaces) */
   for (const p of S) {
     const frac = (s, y) => { const q = at(y); return (q.le - s.hx(y)) / (q.le - q.te); };
-    const own = surf.find(s => inS(p.y, s));
+    const own = surf.filter(s => inS(p.y, s));   // two where neighbouring surfaces meet
     let h = 0.7;
-    if (own) h = frac(own, p.y);
+    if (own.length) h = frac(own[0], p.y);
     else if (surf.length) {
       let best = Infinity;
       for (const s of surf) for (const y of [s.y0, s.y1]) if (Math.abs(y - p.y) < best) { best = Math.abs(y - p.y); h = frac(s, y); }
     }
     p.h = Math.max(0.3, Math.min(0.95, h));
-    p.surf = own ?? null;
+    p.surfs = own;
+    p.surf = own[0] ?? null;
     /* chord fractions: LE … hinge … TE */
     p.c = [...ch.fwd.map(u => u * p.h), ...ch.aft.slice(1).map(u => p.h + u * (1 - p.h))];
   }
@@ -110,19 +113,21 @@ export function buildLiftingSurface(spec, opts = {}) {
       return [x, sg * (p.y - h * Math.sin(ca)), p.z + h * Math.cos(ca)];
     };
     const up = [], lo = [];              // fixed vertices [station][k]
-    const mu = [], ml = [];              // moving vertices [station][k], k ≥ kh
+    const mu = [], ml = [];              // moving vertices [station] → surface → [k], k ≥ kh
     S.forEach((p, i) => {
       up[i] = []; lo[i] = [];
       for (let k = 0; k <= K; k++) {
         up[i][k] = V.length; V.push(pt(p, k, 1));
         lo[i][k] = (k === 0 || k === K) ? up[i][k] : (V.push(pt(p, k, -1)), V.length - 1);
       }
-      if (p.surf) {
-        mu[i] = []; ml[i] = [];
+      mu[i] = new Map(); ml[i] = new Map();
+      for (const s of p.surfs) {           // each surface its own: neighbours turn apart
+        const U = [], L = [];
         for (let k = kh; k <= K; k++) {
-          mu[i][k] = V.length; V.push(V[up[i][k]].slice());
-          ml[i][k] = k === K ? mu[i][k] : (V.push(V[lo[i][k]].slice()), V.length - 1);
+          U[k] = V.length; V.push(V[up[i][k]].slice());
+          L[k] = k === K ? U[k] : (V.push(V[lo[i][k]].slice()), V.length - 1);
         }
+        mu[i].set(s, U); ml[i].set(s, L);
       }
     });
 
@@ -142,34 +147,40 @@ export function buildLiftingSurface(spec, opts = {}) {
       for (let k = 0; k <= K; k++) for (const [A, B] of [[up, up], [lo, lo]]) {
         if (!done.has(A[0][k])) { done.add(A[0][k]); slide(A[0][k], B[1][k]); }
       }
-      if (mu[0]) for (let k = kh; k <= K; k++) {
-        V[mu[0][k]] = V[up[0][k]].slice(); V[ml[0][k]] = V[lo[0][k]].slice();
+      for (const [s, U] of mu[0]) for (let k = kh; k <= K; k++) {
+        V[U[k]] = V[up[0][k]].slice(); V[ml[0].get(s)[k]] = V[lo[0][k]].slice();
       }
     }
 
     /* the skin, strip by strip */
     const ax = (i, v) => [0, 1, 2].map(n => (n === i ? v : 0));
     const UP = ax(TI, 1), DN = ax(TI, -1), AFT = [-1, 0, 0], FWD = [1, 0, 0], OUT = ax(SI, sg), IN = ax(SI, -sg);
+    /* the surface a strip belongs to: one both its stations carry */
+    const stripOf = i => S[i].surfs.find(q => S[i + 1].surfs.includes(q)) ?? null;
     for (let i = 0; i < S.length - 1; i++) {
-      const s = S[i].surf && S[i].surf === S[i + 1].surf ? S[i].surf : null;
+      const s = stripOf(i);
       const kEnd = s ? kh : K;
       for (let k = 0; k < kEnd; k++) {
         face([up[i][k], up[i][k + 1], up[i + 1][k + 1], up[i + 1][k]], UP);
         face([lo[i][k], lo[i][k + 1], lo[i + 1][k + 1], lo[i + 1][k]], DN);
       }
       if (s) {
+        const U0 = mu[i].get(s), U1 = mu[i + 1].get(s), L0 = ml[i].get(s), L1 = ml[i + 1].get(s);
         for (let k = kh; k < K; k++) {
-          face(k + 1 === K ? [mu[i][k], mu[i][K], mu[i + 1][K], mu[i + 1][k]] : [mu[i][k], mu[i][k + 1], mu[i + 1][k + 1], mu[i + 1][k]], UP);
-          face(k + 1 === K ? [ml[i][k], ml[i][K], ml[i + 1][K], ml[i + 1][k]] : [ml[i][k], ml[i][k + 1], ml[i + 1][k + 1], ml[i + 1][k]], DN);
+          face(k + 1 === K ? [U0[k], U0[K], U1[K], U1[k]] : [U0[k], U0[k + 1], U1[k + 1], U1[k]], UP);
+          face(k + 1 === K ? [L0[k], L0[K], L1[K], L1[k]] : [L0[k], L0[k + 1], L1[k + 1], L1[k]], DN);
         }
         face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);   // the fixed part's rear spar
-        face([mu[i][kh], mu[i + 1][kh], ml[i + 1][kh], ml[i][kh]], FWD);   // the surface's nose
+        face([U0[kh], U1[kh], L1[kh], L0[kh]], FWD);   // the surface's nose
       }
     }
     /* a section's aft part (hinge → TE) as a polygon, of fixed or moving vertices */
     const aftPoly = (U, L, i) => [...U[i].slice(kh), ...L[i].slice(kh, K).reverse()];
+    const muAll = mu, mlAll = ml;
     for (const s of surf) {
       const i0 = S.findIndex(p => Math.abs(p.y - s.y0) < 1e-9), i1 = S.findIndex(p => Math.abs(p.y - s.y1) < 1e-9);
+      /* this surface's moving vertices, station by station */
+      const mu = S.map((_, i) => muAll[i].get(s)), ml = S.map((_, i) => mlAll[i].get(s));
       /* the ends: the surface's own cap, and the fixed neighbour's face it uncovers */
       if (i0 > 0) { face(aftPoly(mu, ml, i0), IN); face(aftPoly(up, lo, i0), OUT); }
       if (i1 < S.length - 1) { face(aftPoly(mu, ml, i1), OUT); face(aftPoly(up, lo, i1), IN); }
@@ -182,7 +193,7 @@ export function buildLiftingSurface(spec, opts = {}) {
       const te = V[mu[(i0 + i1) >> 1][K]];
       if (rotate(te, a, b, 0.1)[TI] > te[TI]) [a, b] = [b, a];
       const rim = { up: [mu[i0][kh], mu[i0][K], mu[i1][K], mu[i1][kh]], lo: [ml[i0][kh], ml[i0][K], ml[i1][K], ml[i1][kh]] };
-      hinges.push({ name: s.name, side: sg, a, b, idx, rim });
+      hinges.push({ name: s.name, ...(s.kind ? { kind: s.kind } : {}), side: sg, a, b, idx, rim });
       /* panel lines: the hinge on top (a fin: on both faces) and the surface's chordwise ends */
       for (let i = i0; i < i1; i++) {
         E.push([up[i][kh], up[i + 1][kh]]);
@@ -196,8 +207,11 @@ export function buildLiftingSurface(spec, opts = {}) {
     /* the tip closed; outline edges: LE, TE (the moving TE where a surface is), tip */
     const n = S.length - 1, cT = (vertical ? 0 : S[n].cant) * Math.PI / 180;
     face([...up[n], ...lo[n].slice(1, K).reverse()], vertical ? OUT : [0, sg * Math.cos(cT), Math.sin(cT)]);
-    const teAt = i => (S[i].surf ? mu[i][K] : up[i][K]);
-    for (let i = 0; i < n; i++) E.push([up[i][0], up[i + 1][0]], [teAt(i), teAt(i + 1)]);
+    const teAt = i => (S[i].surf ? mu[i].get(S[i].surf)[K] : up[i][K]);
+    for (let i = 0; i < n; i++) {
+      const s = stripOf(i);
+      E.push([up[i][0], up[i + 1][0]], s ? [mu[i].get(s)[K], mu[i + 1].get(s)[K]] : [teAt(i), teAt(i + 1)]);
+    }
     for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
     outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]] });
   }

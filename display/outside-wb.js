@@ -1040,12 +1040,12 @@ export function _buildWB(np, opts = {}) {
   /* The wing in the station form: the lifting-surface builder, the root seated on the
      measured fuselage; faces in the wing colour (1: the wing-root occlusion and the wing
      view go by it), the winglet — outboard of the last upright station — in the
-     winglet's (9). No control surfaces yet. The livery's winglet anchors (b+118/147/
+     winglet's (9). Its control surfaces (the ailerons so far) join geo.anim.surfaces. The livery's winglet anchors (b+118/147/
      101/100 R, b+122/151/103/102 L: root LE, root TE, tip TE, tip LE) move onto the
      winglet's upright part: from its first station canted 45° or more to the tip. */
   let wingFaces = null;
   if (_wPl) {
-    const ls = buildLiftingSurface({ stations: np.wing.stations }, { fine: !!opts.fineSurfaces, col: 1,
+    const ls = buildLiftingSurface({ stations: np.wing.stations, surfaces: np.wing.surfaces }, { fine: !!opts.fineSurfaces, col: 1,
       seat: _tailData ? _fusHalfW : null });
     const f0 = F_.length;
     _addSurface(ls);
