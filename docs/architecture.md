@@ -346,6 +346,9 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    rings: `nose.noseRings`, then the optional `geometry.tailRings` (every ring aft of
    the nose, same format; without it, five fixed rings stretched to `tailX`). With
    `tailRings` the fin and stabiliser roots sit on the measured fuselage.
+   The optional `vstab` and `hstab` blocks give the fin's and the stabiliser's root and
+   tip stations (LE, hinge, TE); `hstab` also its tip half-span and height, root height
+   and thicknesses. Without them, tail-relative defaults.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load

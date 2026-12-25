@@ -92,7 +92,7 @@ export function _buildWB(np) {
   ];
   const _allRings = [...np.noseRings, ...tailRings];   // nose → tail, vF decreasing
   /* The fuselage at station x, interpolated between rings: half-width, centre, top */
-  const _ringP = g => ({ ry: g.ry ?? g.r, cz: g.cz ?? 0, top: (g.cz ?? 0) + (g.rzTop ?? g.rz ?? g.r) });
+  const _ringP = g => ({ ry: g.ry ?? g.r, cz: g.cz ?? 0, top: (g.cz ?? 0) + (g.rzTop ?? g.rz ?? g.r), bot: (g.cz ?? 0) - (g.rz ?? g.r) });
   const _fusAt = x => {
     const R = _allRings;
     if (x >= R[0].vF) return _ringP(R[0]);
@@ -100,7 +100,7 @@ export function _buildWB(np) {
       if (x <= R[i].vF && x >= R[i + 1].vF) {
         const a = _ringP(R[i]), c = _ringP(R[i + 1]);
         const t = (R[i].vF - x) / Math.max(R[i].vF - R[i + 1].vF, 1e-12);
-        return { ry: a.ry + (c.ry - a.ry) * t, cz: a.cz + (c.cz - a.cz) * t, top: a.top + (c.top - a.top) * t };
+        return { ry: a.ry + (c.ry - a.ry) * t, cz: a.cz + (c.cz - a.cz) * t, top: a.top + (c.top - a.top) * t, bot: a.bot + (c.bot - a.bot) * t };
       }
     }
     return _ringP(R[R.length - 1]);
@@ -351,33 +351,68 @@ export function _buildWB(np) {
   /* ── H-stab airfoil surface (b+172..b+195) ──────────────────────────────
      Span direction: Y (lateral, same as main wing).  Thickness direction: Z.
      Three chord stations × 2 Z-sides × 2 span stations × 2 (R+L) = 24 verts.
-     Hinge at 70% chord → elevator is rear 30%.                               */
-  const _hTr = 0.00040;                           // root half-thickness
-  const _hTt = 0.00025;                           // tip half-thickness
+     Hinge at 70% chord → elevator is rear 30%.
+     Stations from the optional hstab block (absolute, data-driven from the DWG, like
+     vstab), else the legacy tail-relative defaults so other aircraft are unchanged.
+     With hstab the root sits on the fuselage side at the root's own height, each
+     chord station at its own station's half-width.                              */
+  const _hd  = np.hstab;
+  const _hTr = _hd?.rootThick != null ? _hd.rootThick / 2 : 0.00040;  // root half-thickness
+  const _hTt = _hd?.tipThick  != null ? _hd.tipThick  / 2 : 0.00025;  // tip half-thickness
   const _hTE = 0.00005;                           // TE gap
-  const _hsRL = -0.014*ts, _hsRH = -0.01645*ts, _hsRT = -0.0175*ts;
-  const _hsTL = -0.016*ts, _hsTH = -0.01705*ts, _hsTT = -0.0175*ts;
-  /* Root LE at ring nNose+2 (cz=r*0.12), root hinge at ring nNose+3 (cz=r*0.26) */
-  const _hsRY  = _tailData ? _fusAt(_hsRL).ry : r;          // root LE y — ry-equator of ring nNose+2 (ry=r)
-  const _hsRZ  = _tailData ? _fusAt(_hsRL).cz : r * 0.12;   // root LE z center
-  const _hsHY  = _tailData ? _fusAt(_hsRH).ry : r;          // hinge/TE root y — ry-equator of ring nNose+3 (ry=r)
-  const _hsHZ  = _tailData ? _fusAt(_hsRH).cz : r * 0.26;   // hinge/TE root z center
+  const _hsRL = _hd?.rootLE    ?? -0.014*ts;
+  const _hsRH = _hd?.rootHinge ?? -0.01645*ts;
+  const _hsRT = _hd?.rootTE    ?? -0.0175*ts;
+  const _hsTL = _hd?.tipLE     ?? -0.016*ts;
+  const _hsTH = _hd?.tipHinge  ?? -0.01705*ts;
+  const _hsTT = _hd?.tipTE     ?? -0.0175*ts;
+  const _hsTY = _hd?.tipY      ?? hstabY;         // tip half-span
+  const _hsTZ = _hd?.tipZ      ?? 0.001;          // tip height above the fuselage axis
+  /* The fuselage half-width at station x and height z (elliptic section, measured rings) */
+  const _fusHalfW = (x, z) => {
+    const f = _fusAt(x), dz = z - f.cz, rz = dz >= 0 ? f.top - f.cz : f.cz - f.bot;
+    return f.ry * Math.sqrt(Math.max(0, 1 - (dz / Math.max(rz, 1e-9)) ** 2));
+  };
+  let _hsRY, _hsRZ, _hsHY, _hsHZ, _hsTEY, _hsTEZ;
+  if (_hd) {
+    _hsRZ  = _hd.rootZ ?? (_tailData ? _fusAt(_hsRL).cz : r * 0.12);
+    _hsHZ  = _hd.rootZ ?? (_tailData ? _fusAt(_hsRH).cz : r * 0.26);
+    _hsTEZ = _hd.rootZ ?? (_tailData ? _fusAt(_hsRT).cz : r * 0.26);
+    _hsRY  = _tailData ? _fusHalfW(_hsRL, _hsRZ)  : r;
+    _hsHY  = _tailData ? _fusHalfW(_hsRH, _hsHZ)  : r;
+    _hsTEY = _tailData ? _fusHalfW(_hsRT, _hsTEZ) : r;
+  } else {
+    /* Root LE at ring nNose+2 (cz=r*0.12), root hinge at ring nNose+3 (cz=r*0.26) */
+    _hsRY  = _tailData ? _fusAt(_hsRL).ry : r;          // root LE y — ry-equator of ring nNose+2 (ry=r)
+    _hsRZ  = _tailData ? _fusAt(_hsRL).cz : r * 0.12;   // root LE z center
+    _hsHY  = _tailData ? _fusAt(_hsRH).ry : r;          // hinge/TE root y — ry-equator of ring nNose+3 (ry=r)
+    _hsHZ  = _tailData ? _fusAt(_hsRH).cz : r * 0.26;   // hinge/TE root z center
+    _hsTEY = _hsHY; _hsTEZ = _hsHZ;
+  }
   V_.push(
     // R side (b+172..b+183)
     [_hsRL,  _hsRY,  _hsRZ+_hTr], [_hsRL,  _hsRY,  _hsRZ-_hTr],  // b+172/173 R root LE up/dn
     [_hsRH,  _hsHY,  _hsHZ+_hTr*0.5], [_hsRH, _hsHY, _hsHZ-_hTr*0.5],  // b+174/175 R root hinge up/dn
-    [_hsRT,  _hsHY,  _hsHZ+_hTE], [_hsRT,  _hsHY,  _hsHZ-_hTE],  // b+176/177 R root TE up/dn
-    [_hsTL,  hstabY, 0.001+_hTt], [_hsTL, hstabY, 0.001-_hTt], // b+178/179 R tip LE up/dn
-    [_hsTH,  hstabY, 0.001+_hTt*0.5],[_hsTH,hstabY,0.001-_hTt*0.5],// b+180/181 R tip hinge up/dn
-    [_hsTT,  hstabY, 0.001+_hTE], [_hsTT, hstabY, 0.001-_hTE],  // b+182/183 R tip TE up/dn
+    [_hsRT,  _hsTEY, _hsTEZ+_hTE], [_hsRT, _hsTEY, _hsTEZ-_hTE],  // b+176/177 R root TE up/dn
+    [_hsTL,  _hsTY, _hsTZ+_hTt], [_hsTL, _hsTY, _hsTZ-_hTt], // b+178/179 R tip LE up/dn
+    [_hsTH,  _hsTY, _hsTZ+_hTt*0.5],[_hsTH,_hsTY,_hsTZ-_hTt*0.5],// b+180/181 R tip hinge up/dn
+    [_hsTT,  _hsTY, _hsTZ+_hTE], [_hsTT, _hsTY, _hsTZ-_hTE],  // b+182/183 R tip TE up/dn
     // L side (b+184..b+195)
     [_hsRL, -_hsRY,  _hsRZ+_hTr], [_hsRL, -_hsRY,  _hsRZ-_hTr],  // b+184/185 L root LE up/dn
     [_hsRH, -_hsHY,  _hsHZ+_hTr*0.5],[_hsRH,-_hsHY, _hsHZ-_hTr*0.5],  // b+186/187 L root hinge up/dn
-    [_hsRT, -_hsHY,  _hsHZ+_hTE], [_hsRT, -_hsHY,  _hsHZ-_hTE],  // b+188/189 L root TE up/dn
-    [_hsTL, -hstabY, 0.001+_hTt],[_hsTL,-hstabY,0.001-_hTt],  // b+190/191 L tip LE up/dn
-    [_hsTH, -hstabY, 0.001+_hTt*0.5],[_hsTH,-hstabY,0.001-_hTt*0.5],// b+192/193 L tip hinge up/dn
-    [_hsTT, -hstabY, 0.001+_hTE],[_hsTT,-hstabY,0.001-_hTE],  // b+194/195 L tip TE up/dn
+    [_hsRT, -_hsTEY, _hsTEZ+_hTE], [_hsRT, -_hsTEY, _hsTEZ-_hTE],  // b+188/189 L root TE up/dn
+    [_hsTL, -_hsTY, _hsTZ+_hTt],[_hsTL,-_hsTY,_hsTZ-_hTt],  // b+190/191 L tip LE up/dn
+    [_hsTH, -_hsTY, _hsTZ+_hTt*0.5],[_hsTH,-_hsTY,_hsTZ-_hTt*0.5],// b+192/193 L tip hinge up/dn
+    [_hsTT, -_hsTY, _hsTZ+_hTE],[_hsTT,-_hsTY,_hsTZ-_hTE],  // b+194/195 L tip TE up/dn
   );
+  /* With hstab, the legacy h-stab outline (b+12..19, a wireframe anchor) follows the data */
+  if (_hd) {
+    const b = tailTip + 1;   // the non-tube base, as b below
+    V_[b+12] = [_hsRL,  _hsRY,  _hsRZ];  V_[b+13] = [_hsRT,  _hsTEY, _hsTEZ];
+    V_[b+14] = [_hsTL,  _hsTY,  _hsTZ];  V_[b+15] = [_hsTT,  _hsTY,  _hsTZ];
+    V_[b+16] = [_hsRL, -_hsRY,  _hsRZ];  V_[b+17] = [_hsRT, -_hsTEY, _hsTEZ];
+    V_[b+18] = [_hsTL, -_hsTY,  _hsTZ];  V_[b+19] = [_hsTT, -_hsTY,  _hsTZ];
+  }
 
   /* ── Decoupled flap geometry (b+196..b+211) ─────────────────────────────────
      Separate vertices for flap panels — start coincident with wing hinge/TE so
@@ -970,6 +1005,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     pz:            jGeo.pylonZ        ?? baseNp.pz,
     wing:          aircraft.wing      ?? baseNp.wing,
     vstab:         aircraft.vstab     ?? baseNp.vstab,
+    hstab:         aircraft.hstab     ?? baseNp.hstab,
     dorsalFillet:  aircraft.dorsalFillet ?? baseNp.dorsalFillet,
     winglet:       aircraft.winglet   ?? baseNp.winglet,
     wingletGeom:   aircraft.wingletGeom ?? baseNp.wingletGeom,

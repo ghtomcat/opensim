@@ -212,7 +212,7 @@ export const aircraft = object(
     render: str, chaseCamOrbit: open, nose: open, wing: open, geometry: open, gear: open, doors: open,
     cabinWindows: open, overwingExits: open, windowGaps: open, windowGapSize: open, windowEndX: open,
     windowsToEngineLip: open, flapTracks: open, bellyFairing: open, cheatline: open, dorsalFillet: open,
-    vstab: open, winglet: oneOf('none', 'classic', 'blended', 'split'), wingletGeom: open, wingletSplit: open,
+    vstab: open, hstab: open, winglet: oneOf('none', 'classic', 'blended', 'split'), wingletGeom: open, wingletSplit: open,
     livery: open, propplane: open, rocketGeometry: open,
     rotaryEngine: object(
       { gyroscopicTorque: bool },
