@@ -151,9 +151,11 @@ export function pushTire(faces, wc, tR, hubR, tW, project, rotateNormal, litBr, 
 
 /* A pair of tyres on a short axle, centred at wc (real-3-D). `axis` is the axle
    direction (default Y); both tyres + the axle stub follow it, so the pair tilts
-   together when the leg swings. */
-export function pushTirePair(faces, wc, tR, hubR, project, rotateNormal, litBr, axis) {
-  const tW = tR * 0.40, axH = tR * 0.55;
+   together when the leg swings. `lay` — measured, else proportions of the tyre:
+   { spacing: centre to centre across the pair, width: a tyre's width }. */
+export function pushTirePair(faces, wc, tR, hubR, project, rotateNormal, litBr, axis, lay = {}) {
+  const tW = lay.width != null ? lay.width / 2 : tR * 0.40;      // half-width (pushTire's tW)
+  const axH = lay.spacing != null ? lay.spacing / 2 : tR * 0.55;
   /* LOD: tyre segment count from the wheel's projected size — full 14 up close,
      down to a hexagon when small (the chase/side-cam framing, where a widebody has
      a dozen+ wheels). Cuts face count + per-frame allocations where it isn't seen. */
@@ -305,8 +307,9 @@ export function drawLandingGear(rc) {
   /* WB landing-gear geometry — data-driven from the aircraft JSON "gear" block,
      with defaults matching the legacy hardcoded positions so the other widebodies
      render unchanged:
-       gear.main: { x (station), y (half-track), len (belly→axle), tireR, axles }
-       gear.nose: { x (station), len, tireR }                                     */
+       gear.main: { x (station), y (half-track), len (belly→axle), tireR, axles,
+                    axleSpacing, wheelSpacing, tireW — measured: glb-gear.mjs }
+       gear.nose: { x (station), len, tireR, wheelSpacing, tireW }                */
   const _gC   = S.aircraft?.gear ?? {};
   const _gwR  = _wbGeo?.r ?? _r;
   const _gNx  = _gC.nose?.x   ?? 0.009;
@@ -318,7 +321,10 @@ export function drawLandingGear(rc) {
   const _mTR  = _gC.main?.tireR ?? _gwR * 0.16;
   const _nHR  = _gC.nose?.hubR;   // measured hub radius (silver), undefined → 0.20·tireR fallback
   const _mHR  = _gC.main?.hubR;
-  const _bogPitch  = _mTR * 0.85;   // fore/aft axle spacing in the bogie
+  const _bogPitch  = _gC.main?.axleSpacing != null ? _gC.main.axleSpacing / 2 : _mTR * 0.85;   // half the fore/aft axle spacing
+  /* the wheels across each axle — measured (gear.*.wheelSpacing, tireW), else proportions */
+  const _nLay = { spacing: _gC.nose?.wheelSpacing, width: _gC.nose?.tireW };
+  const _mLay = { spacing: _gC.main?.wheelSpacing, width: _gC.main?.tireW };
   const _gAx  = _gC.main?.axles ?? (_gC.main?.type === 'bogie' ? 2 : 1);
   const _mBay = _gC.main?.bayDoors !== false;   // 737 retracts main wheels exposed → no big bay doors
   /* Oleo-strut radii (shared by the left/right main legs and the centre leg):
@@ -626,7 +632,7 @@ export function drawLandingGear(rc) {
           if (S.pushbackStart != null && !S.pushbackDone) _sa = -_sa;            // rolling backwards → wheel steers opposite
           _steerAx = [-Math.sin(_sa), Math.cos(_sa), 0];
         }
-        if (pt) pushTirePair(faces, wc, _nTR, _nHR, project, rotateNormal, litBr, _steerAx); }
+        if (pt) pushTirePair(faces, wc, _nTR, _nHR, project, rotateNormal, litBr, _steerAx, _nLay); }
 
       /* Main gear — N-axle bogie (fore/aft) or a single pair (gear.main.axles).
          The leg swings inboard about the fore-aft (X) axis, so the wheel axle tilts
@@ -641,13 +647,13 @@ export function drawLandingGear(rc) {
           for (let k = 0; k < _gAx; k++) {
             const off = (k - (_gAx - 1) / 2) * 2 * _bogPitch;
             const wck = [wc[0] + off, wc[1], wc[2]];
-            pushTirePair(faces, wck, _mTR, _mHR, project, rotateNormal, litBr, _ax);
+            pushTirePair(faces, wck, _mTR, _mHR, project, rotateNormal, litBr, _ax, _mLay);
             const pk = project(wck); if (pk) ends.push(pk);
           }
           if (ends.length >= 2) { const e0 = ends[0], e1 = ends[ends.length - 1];
             faces.push({ avgD: (e0.d + e1.d) / 2, draw: () => { ctx.save(); drawStrutTube(ctx, e0, e1, dpr); ctx.restore(); } }); }
         } else {
-          pushTirePair(faces, wc, _mTR, _mHR, project, rotateNormal, litBr, _ax);
+          pushTirePair(faces, wc, _mTR, _mHR, project, rotateNormal, litBr, _ax, _mLay);
         }
       }
 
