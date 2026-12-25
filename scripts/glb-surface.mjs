@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* OpenSim — scripts/glb-surface.mjs
-   Measure a lifting surface (the horizontal stabiliser first) from a GLB — a model
+   Measure a lifting surface (the stabiliser, the fin) from a GLB — a model
    converted from the manufacturer's airport-planning drawing — and print it as the
    station form the lifting-surface builder reads (display/lifting-surface.js):
 
@@ -8,12 +8,14 @@
                                        le, te  the leading and trailing edge's vF
                                        z  the chord line's height above the fuselage axis
                                        t  the section's thickness
+               --vertical (a fin): [{ z, le, te, t }]  z  the height above the fuselage
+               axis (its span), the chord line on the centreline (y, when off it)
      surfaces  [{ name, from, to, hinge: [f0, f1] }]   a control surface: its span
                from → to and its hinge's chord fraction at each end (a straight hinge)
 
    all NM, body frame (vF from nose.tipX). The surface mesh is read row by row: the
    converter builds it as span rows of one aerofoil section each (cosine-spaced,
-   symmetric). Rows inside the fuselage are dropped, rows a straight line between
+   symmetric). Rows inside the fuselage (a fin: below its top) are dropped, rows a straight line between
    their neighbours would give (within --tol) are left out. The hinge is the straight
    spanwise run of the panel lines on the surface; its chordwise ends give the span.
    Prints the block; writes nothing.
@@ -21,6 +23,8 @@
      node scripts/glb-surface.mjs <model.glb> <aircraft.json>
           [--mesh horizontal_tail_right] [--lines panel_lines] [--fuselage fuselage_white]
           [--name elevator] [--tol 0.02]
+     node scripts/glb-surface.mjs <model.glb> <aircraft.json> --vertical
+          [--mesh vertical_tail] [--name rudder] …
 
    GLB convention: metres, y up, nose +z, x span (the right side at x < 0).            */
 
@@ -30,10 +34,11 @@ import { readGlbTriangles, slice3 } from './glb-read.mjs';
 const NM = 1852;
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : d; };
-const MESH = opt('--mesh', 'horizontal_tail_right');
+const VERT = args.includes('--vertical'); if (VERT) args.splice(args.indexOf('--vertical'), 1);
+const MESH = opt('--mesh', VERT ? 'vertical_tail' : 'horizontal_tail_right');
 const LINES = opt('--lines', 'panel_lines');
 const FUS = opt('--fuselage', 'fuselage_white');
-const NAME = opt('--name', 'elevator');
+const NAME = opt('--name', VERT ? 'rudder' : 'elevator');
 const TOL = +opt('--tol', '0.02');
 const [glbPath, acPath] = args;
 if (!glbPath || !acPath) { console.error('usage: glb-surface.mjs <model.glb> <aircraft.json> [--mesh name] [--tol m]'); process.exit(1); }
@@ -65,7 +70,16 @@ const fusHalfW = (z, y) => {
   const P = slice3(fus, 2, z).filter(p => Math.abs(p[1] - y) < 0.05);
   return P.length ? Math.max(...P.map(p => Math.abs(p[0]))) : 0;
 };
+/* the fuselage's top at GLB station z (within 10 cm of the centreline) */
+const fusTop = z => {
+  const P = slice3(fus, 2, z).filter(p => Math.abs(p[0]) < 0.1);
+  return P.length ? Math.max(...P.map(p => p[1])) : -Infinity;
+};
 const vF = z => tipX - (zMax - z) / NM;   // GLB z → the body frame's vF
+/* the span along GLB x (a stabiliser, out from the centreline) or y (a fin, up); the
+   thickness across it, along y or x */
+const spanOf = p => (VERT ? p[1] : Math.abs(p[0]));
+const thickOf = p => (VERT ? p[0] : p[1]);
 
 /* ── The surface, row by row: each distinct span position one aerofoil section ── */
 const tris = readGlbTriangles(glbPath, MESH);
@@ -73,17 +87,18 @@ if (!tris.length) { console.error(`no triangles in meshes named *${MESH}*`); pro
 const pts = new Map();
 for (const t of tris) for (let k = 0; k < 9; k += 3) pts.set(t.slice(k, k + 3).map(v => v.toFixed(4)).join(','), t.slice(k, k + 3));
 const P = [...pts.values()];
-const side = Math.sign(P.reduce((s, p) => s + p[0], 0));   // which side of the centreline
-const spans = [...new Set(P.map(p => Math.abs(p[0]).toFixed(2)))].map(Number).sort((a, b) => a - b);
+const side = VERT ? 1 : Math.sign(P.reduce((s, p) => s + p[0], 0));   // a stabiliser's side of the centreline
+const spans = [...new Set(P.map(p => spanOf(p).toFixed(2)))].map(Number).sort((a, b) => a - b);
 let rows = spans.map(s => {
-  const R = P.filter(p => Math.abs(Math.abs(p[0]) - s) < 0.006);
+  const R = P.filter(p => Math.abs(spanOf(p) - s) < 0.006);
   const zs = R.map(p => p[2]), le = Math.max(...zs), te = Math.min(...zs);
-  const ys = R.map(p => p[1]), top = Math.max(...ys), bot = Math.min(...ys);
-  const yLE = R.find(p => p[2] === le)[1];
-  return { s, le, te, z: yLE, t: top - bot, n: R.length };
+  const ys = R.map(thickOf), top = Math.max(...ys), bot = Math.min(...ys);
+  const cLE = thickOf(R.find(p => p[2] === le));
+  return { s, le, te, z: cLE, t: top - bot, n: R.length };   // z: the chord line, across the span
 });
-/* drop the rows buried in the fuselage: inboard of the body side at their mid-chord */
-const buried = r => r.s < fusHalfW((r.le + r.te) / 2, r.z);
+/* drop the rows buried in the fuselage at their mid-chord: inboard of its side (a
+   stabiliser) or below its top (a fin) */
+const buried = r => (VERT ? r.s < fusTop((r.le + r.te) / 2) : r.s < fusHalfW((r.le + r.te) / 2, r.z));
 const nBuried = rows.filter(buried).length;
 rows = rows.filter(r => !buried(r));
 if (rows.length < 2) { console.error('fewer than two rows outside the fuselage'); process.exit(1); }
@@ -115,11 +130,13 @@ const at = s => {
       (longer across the span than along the chord) are the hinge, their span the
       control surface's ── */
 const sMin = rows[0].s - 0.6, sMax = rows[rows.length - 1].s + 0.1;
-const yLo = Math.min(...P.map(p => p[1])) - 0.05, yHi = Math.max(...P.map(p => p[1])) + 0.05;
+const yLo = Math.min(...P.map(thickOf)) - 0.05, yHi = Math.max(...P.map(thickOf)) + 0.05;
 const zLo = Math.min(...P.map(p => p[2])) - 0.05, zHi = Math.max(...P.map(p => p[2])) + 0.05;
-const lines = readGlbTriangles(glbPath, LINES).filter(t => [0, 3, 6].every(k =>
-  Math.sign(t[k]) === side && Math.abs(t[k]) > sMin && Math.abs(t[k]) < sMax &&
-  t[k + 1] > yLo && t[k + 1] < yHi && t[k + 2] > zLo && t[k + 2] < zHi));
+/* a stabiliser's lines on its side, a fin's on its right (+x: the mirror image) */
+const lines = readGlbTriangles(glbPath, LINES).filter(t => [0, 3, 6].every(k => {
+  const p = [t[k], t[k + 1], t[k + 2]], th = thickOf(p);
+  return (VERT ? th > 0 : Math.sign(p[0]) === side) && spanOf(p) > sMin && spanOf(p) < sMax &&
+    th > yLo && th < yHi && p[2] > zLo && p[2] < zHi; }));
 const key = (t, k) => `${t[k].toFixed(4)},${t[k + 1].toFixed(4)},${t[k + 2].toFixed(4)}`;
 const par = new Map();
 const root = k => { while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
@@ -130,7 +147,7 @@ lines.forEach((t, i) => { const r = root(tk[i][0]); if (!pieces.has(r)) pieces.s
 const run = [];   // the hinge's centre points [s, z]
 let hs0 = Infinity, hs1 = -Infinity;
 for (const ts of pieces.values()) {
-  const V = ts.flatMap(t => [[Math.abs(t[0]), t[2]], [Math.abs(t[3]), t[5]], [Math.abs(t[6]), t[8]]]);
+  const V = ts.flatMap(t => [0, 3, 6].map(k => [spanOf(t.slice(k, k + 3)), t[k + 2]]));
   const s0 = Math.min(...V.map(v => v[0])), s1 = Math.max(...V.map(v => v[0]));
   const z0 = Math.min(...V.map(v => v[1])), z1 = Math.max(...V.map(v => v[1]));
   if (s1 - s0 <= z1 - z0) continue;                 // chordwise: an end of the surface
@@ -150,16 +167,22 @@ if (run.length) {
 
 /* ── Report ── */
 const n7 = v => +v.toPrecision(7);
+/* a stabiliser's span from the centreline and chord line above the axis; a fin's span
+   above the axis and chord line off the centreline */
+const spanM = s => (VERT ? s - axis : s), offM = c => (VERT ? c : c - axis);
 console.log(`${glbPath}: *${MESH}* ${tris.length} triangles, ${rows.length + nBuried} rows (${nBuried} inside the fuselage), axis at y ${axis.toFixed(3)} m`);
-console.log(`  root row ${rows[0].s.toFixed(2)} m out, tip ${rows[rows.length - 1].s.toFixed(2)} m; ${st.length} stations kept (tol ${TOL} m)`);
-console.log('     y m    LE m    TE m  chord  height  thick  t/c');
-for (const r of st) console.log(`  ${r.s.toFixed(2).padStart(6)} ${(zMax - r.le).toFixed(2).padStart(7)} ${(zMax - r.te).toFixed(2).padStart(7)}` +
-  ` ${(r.le - r.te).toFixed(2).padStart(6)} ${(r.z - axis).toFixed(3).padStart(7)} ${r.t.toFixed(3).padStart(6)} ${(r.t / (r.le - r.te) * 100).toFixed(1).padStart(4)}%`);
-if (surface) console.log(`  ${NAME}: ${surface._s[0].toFixed(2)} → ${surface._s[1].toFixed(2)} m out, hinge at ` +
+console.log(`  root row ${spanM(rows[0].s).toFixed(2)} m ${VERT ? 'up' : 'out'}, tip ${spanM(rows[rows.length - 1].s).toFixed(2)} m; ${st.length} stations kept (tol ${TOL} m)`);
+console.log(`  ${VERT ? '  z' : '  y'} m    LE m    TE m  chord  ${VERT ? 'off y' : 'height'}  thick  t/c`);
+for (const r of st) console.log(`  ${spanM(r.s).toFixed(2).padStart(6)} ${(zMax - r.le).toFixed(2).padStart(7)} ${(zMax - r.te).toFixed(2).padStart(7)}` +
+  ` ${(r.le - r.te).toFixed(2).padStart(6)} ${offM(r.z).toFixed(3).padStart(7)} ${r.t.toFixed(3).padStart(6)} ${(r.t / (r.le - r.te) * 100).toFixed(1).padStart(4)}%`);
+if (surface) console.log(`  ${NAME}: ${spanM(surface._s[0]).toFixed(2)} → ${spanM(surface._s[1]).toFixed(2)} m ${VERT ? 'up' : 'out'}, hinge at ` +
   `${(surface.hinge[0] * 100).toFixed(1)}% → ${(surface.hinge[1] * 100).toFixed(1)}% chord, swept ${surface._sweep.toFixed(1)}°, ` +
   `straight within ${(surface._resid * 100).toFixed(1)} cm (line width included)`);
 else console.log(`  no spanwise panel line on the surface: no control surface`);
+const station = r => VERT
+  ? { z: n7(spanM(r.s) / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), ...(Math.abs(r.z) > 0.001 ? { y: n7(r.z / NM) } : {}), t: n7(r.t / NM) }
+  : { y: n7(r.s / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), z: n7(offM(r.z) / NM), t: n7(r.t / NM) };
 console.log(JSON.stringify({
-  stations: st.map(r => ({ y: n7(r.s / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), z: n7((r.z - axis) / NM), t: n7(r.t / NM) })),
-  surfaces: surface ? [{ name: NAME, from: n7(surface.from), to: n7(surface.to), hinge: surface.hinge.map(f => +f.toFixed(4)) }] : [],
+  stations: st.map(station),
+  surfaces: surface ? [{ name: NAME, from: n7(spanM(surface._s[0]) / NM), to: n7(spanM(surface._s[1]) / NM), hinge: surface.hinge.map(f => +f.toFixed(4)) }] : [],
 }));
