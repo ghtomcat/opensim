@@ -67,7 +67,12 @@ export function _buildWB(np, opts = {}) {
   /* Per-aircraft overrides fall back to module globals so existing profiles are unchanged */
   const tailX  = np.tailX ?? -0.021;
   const ts     = tailX / -0.021;
-  const vstabZ  = np.vstab?.tipZ ?? np.vstabZ  ?? 0.008;  // V-stab tip height (z, above fuselage centre)
+  /* the fin in the station form (vstab.stations) is built by the lifting-surface builder
+     below; its root and tip stations stand in for the legacy fields (the placeholder
+     vertices, the outline anchors b+8..11, the dorsal fillet) */
+  const _vsSt   = (np.vstab?.stations?.length ?? 0) >= 2 ? np.vstab.stations : null;
+  const _vsNew  = !!_vsSt;
+  const vstabZ  = _vsNew ? _vsSt.at(-1).z : np.vstab?.tipZ ?? np.vstabZ  ?? 0.008;  // V-stab tip height (z, above fuselage centre)
   const hstabY  = np.hstabY  ?? 0.008;  // H-stab tip half-span (y, from fuselage centre)
   const r   = np.r   ?? _r;
   const nr2 = r * 0.7071;
@@ -76,7 +81,11 @@ export function _buildWB(np, opts = {}) {
   /* V-stab chord stations (x), root/tip × LE/hinge/TE. Absolute from np.vstab (data-
      driven from the DWG), else the legacy tail-relative defaults so other aircraft are
      unchanged. Used by the base quad, the airfoil surface, and the LE nose alike. */
-  const _vs   = np.vstab;
+  const _vs   = _vsNew ? (() => {
+    const r0 = _vsSt[0], r1 = _vsSt.at(-1), h = np.vstab.surfaces?.[0]?.hinge ?? [0.7, 0.7];
+    return { rootLE: r0.le, rootTE: r0.te, rootHinge: r0.le - h[0] * (r0.le - r0.te),
+             tipLE: r1.le, tipTE: r1.te, tipHinge: r1.le - h[1] * (r1.le - r1.te) };
+  })() : np.vstab;
   const _vsRL = _vs?.rootLE    ?? -0.013*ts;
   const _vsRH = _vs?.rootHinge ?? -0.017*ts;
   const _vsRT = _vs?.rootTE    ?? -0.019*ts;
@@ -562,11 +571,13 @@ export function _buildWB(np, opts = {}) {
       [_wgRLE,   _wgRLE+2, _wgLo+2, _wgLo+0], [_wgRLE,   _wgLo+0, _wgLo+2, _wgRLE+2],   // R split lower feather + back
       [_wgRLE+1, _wgRLE+3, _wgLo+3, _wgLo+1], [_wgRLE+1, _wgLo+1, _wgLo+3, _wgRLE+3],   // L split lower feather + back
     ] : []),
+    ...(_vsNew ? [] : [
     // V-stab airfoil (b+160..b+171)
     [b+166,b+233,b+232,b+160],[b+161,b+232,b+233,b+167],  // LE rounds +Y / -Y
     [b+160,b+162,b+168,b+166],[b+161,b+167,b+169,b+163],  // main body +Y/-Y
     [b+162,b+164,b+170,b+168],[b+163,b+169,b+171,b+165],  // rudder +Y/-Y
     [b+168,b+169,b+167,b+166],[b+170,b+171,b+169,b+168],  // tip cap fwd+aft
+    ]),
     ...(_hsNew ? [] : [
     // R h-stab airfoil (b+172..b+183)
     [b+172,b+174,b+180,b+178],[b+173,b+179,b+181,b+175],  // main body up/dn
@@ -582,7 +593,7 @@ export function _buildWB(np, opts = {}) {
     1,1,1,1, 1,1,1,1,                          // LE rounds R+L (8)
     1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,1,1,1, 9,9,9,9,  // R wing (14) + L wing (14) + winglets (4)
     ...(_wlType === 'split' ? [9,9,9,9] : []),                          // split lower feather (4)
-    2,2,2,2,2,2,2,2,                       // vstab airfoil (8)
+    ...(_vsNew ? [] : [2,2,2,2,2,2,2,2]),  // vstab airfoil (8), legacy
     ...(_hsNew ? [] : [3,3,3,3, 3,3,3,3]), // R hstab (4) + L hstab (4), legacy
   );   // engine tube/cap colours are pushed by the appended 16-vert nacelle skin
   /* Cockpit window faces — only for ring-sampled aircraft (no cockpitPanels).
@@ -715,6 +726,7 @@ export function _buildWB(np, opts = {}) {
     [b+155,b+156],[b+156,b+157],                           // L LE nose span
     [b+140,b+141],[b+142,b+143],[b+148,b+149],[b+150,b+151],
     [b+140,b+142],[b+141,b+143],
+    ...(_vsNew ? [] : [
     // V-stab airfoil edges (b+160..b+171, b+232/233 LE nose)
     [b+160,b+232],[b+232,b+161],[b+162,b+163],[b+164,b+165],  // root: LE nose halves + hinge/TE
     [b+166,b+233],[b+233,b+167],[b+168,b+169],[b+170,b+171],  // tip:  LE nose halves + hinge/TE
@@ -722,6 +734,7 @@ export function _buildWB(np, opts = {}) {
     [b+160,b+166],[b+161,b+167],                              // LE spanwise +Y/-Y
     [b+162,b+168],[b+163,b+169],                     // hinge spanwise
     [b+164,b+170],[b+165,b+171],                     // TE spanwise
+    ]),
     ...(_hsNew ? [] : [
     // R h-stab airfoil edges (b+172..b+183)
     [b+172,b+173],[b+174,b+175],[b+176,b+177],       // R root thickness
@@ -968,22 +981,44 @@ export function _buildWB(np, opts = {}) {
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
   }
 
-  /* The stabiliser in the station form: the lifting-surface builder, the root seated on
-     the measured fuselage; its control surfaces (the elevator) turn about their hinges
-     (geo.anim.surfaces, deflect() in display/lifting-surface.js). The legacy outline
-     anchors b+12..19 follow its root and tip. */
+  /* The stabiliser and the fin in the station form: the lifting-surface builder, the
+     roots seated on the measured fuselage; their control surfaces (elevator, rudder)
+     turn about their hinges (geo.anim.surfaces, deflect() in display/lifting-surface.js).
+     The legacy outline anchors follow root and tip (b+12..19 the stabiliser, b+8..11
+     the fin, which the Swiss cross is drawn on); geo.rudderRim outlines the rudder on
+     each face for the livery's gap line. */
   const surfaces = [];
-  if (_hsNew) {
-    const ls = buildLiftingSurface(_hd, { fine: !!opts.fineSurfaces, col: 3, seat: _tailData ? _fusHalfW : null });
+  let rudderRim = null;
+  const _addSurface = ls => {
     const o = V_.length;
     V_.push(...ls.V);
     for (let i = 0; i < ls.F.length; i++) { F_.push(ls.F[i].map(v => v + o)); FC_.push(ls.FC[i]); }
     for (const e of ls.E) E_.push([e[0] + o, e[1] + o]);
-    for (const h of ls.hinges) surfaces.push({ ...h, idx: h.idx.map(v => v + o) });
+    for (const h of ls.hinges) surfaces.push({ ...h, idx: h.idx.map(v => v + o),
+      rim: { up: h.rim.up.map(v => v + o), lo: h.rim.lo.map(v => v + o) } });
+  };
+  if (_hsNew) {
+    const ls = buildLiftingSurface(_hd, { fine: !!opts.fineSurfaces, col: 3, seat: _tailData ? _fusHalfW : null });
+    _addSurface(ls);
     for (const ol of ls.outline) {
       const k = ol.side > 0 ? 12 : 16;
       V_[b+k] = ol.rootLE.slice(); V_[b+k+1] = ol.rootTE.slice(); V_[b+k+2] = ol.tipLE.slice(); V_[b+k+3] = ol.tipTE.slice();
     }
+  }
+  if (_vsNew) {
+    const ls = buildLiftingSurface(np.vstab, { vertical: true, fine: !!opts.fineSurfaces, col: 2,
+      seat: _tailData ? x => _fusAt(x).top : null });
+    _addSurface(ls);
+    /* the outline's tip at the top of the fin's control surface (below the rounded tip,
+       whose last station has little chord left), else at the tip */
+    const ol = ls.outline[0], zTop = Math.min(np.vstab.surfaces?.[0]?.to ?? Infinity, vstabZ);
+    let j = 0; while (j < _vsSt.length - 2 && _vsSt[j + 1].z < zTop) j++;
+    const s0 = _vsSt[j], s1 = _vsSt[j + 1], f = Math.max(0, Math.min(1, (zTop - s0.z) / (s1.z - s0.z)));
+    const tLE = s0.le + f * (s1.le - s0.le), tTE = s0.te + f * (s1.te - s0.te);
+    V_[b+8] = ol.rootLE.slice(); V_[b+9] = ol.rootTE.slice(); V_[b+10] = [tLE, 0, zTop]; V_[b+11] = [tTE, 0, zTop];
+    const ru = surfaces.find(h => h.name === 'rudder');
+    /* the livery's order: +y root hinge → root TE → tip TE → tip hinge, −y the reverse way round */
+    if (ru) rudderRim = [ru.rim.up, [ru.rim.lo[0], ru.rim.lo[3], ru.rim.lo[2], ru.rim.lo[1]]];
   }
 
   /* Windows as faces of the skin: the lofted nose's cockpit panes and surround
@@ -1006,7 +1041,7 @@ export function _buildWB(np, opts = {}) {
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, ey: np.ey, ez, wing: np.wing, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, ey: np.ey, ez, wing: np.wing, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,

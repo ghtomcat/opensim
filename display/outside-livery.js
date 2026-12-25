@@ -44,7 +44,10 @@ export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, cam
       /* finFill 1 = the placement hugs the full fin outline (the Edelweiss flower is
          drawn to fill the whole swept tail); smaller liveries use a fraction. The
          inverse-bilinear UV map below follows the swept/tapered quad exactly. */
-      const _cnr = [[_vs.rootLE,0,_fr],[_vs.rootTE,0,_fr],[_vs.tipTE,0,_vs.tipZ],[_vs.tipLE,0,_vs.tipZ]];
+      /* the station form (the lifting-surface builder's fin): its root and tip stations */
+      const _s0 = _vs.stations?.[0], _s1 = _vs.stations?.at(-1);
+      const _cnr = _s0 && _s1 ? [[_s0.le,0,_s0.z],[_s0.te,0,_s0.z],[_s1.te,0,_s1.z],[_s1.le,0,_s1.z]]
+        : [[_vs.rootLE,0,_fr],[_vs.rootTE,0,_fr],[_vs.tipTE,0,_vs.tipZ],[_vs.tipLE,0,_vs.tipZ]];
       const _cx = (_cnr[0][0]+_cnr[1][0]+_cnr[2][0]+_cnr[3][0])/4;
       const _cz = (_cnr[0][2]+_cnr[1][2]+_cnr[2][2]+_cnr[3][2])/4;
       _pl = _cnr.map(p => [_cx+(p[0]-_cx)*_ff, 0, _cz+(p[2]-_cz)*_ff]);
@@ -696,7 +699,10 @@ export function drawMarkingsAndLivery(rc) {
       ctx.restore();
       return true;
     };
-    if (!_ruOutline(_b+162, _b+164, _b+170, _b+168)) _ruOutline(_b+163, _b+169, _b+171, _b+165);
+    /* a fin from the lifting-surface builder: its rudder's own outline, which turns with it */
+    const _rr = _wbGeo.rudderRim;
+    if (_rr) { if (!_ruOutline(..._rr[0])) _ruOutline(..._rr[1]); }
+    else if (!_ruOutline(_b+162, _b+164, _b+170, _b+168)) _ruOutline(_b+163, _b+169, _b+171, _b+165);
   }
 
   /* Aircraft registration — small text on the aft fuselage, placed from the

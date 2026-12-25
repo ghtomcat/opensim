@@ -349,16 +349,22 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    The optional `vstab` and `hstab` blocks give the fin's and the stabiliser's root and
    tip stations (LE, hinge, TE); `hstab` also its tip half-span and height, root height
    and thicknesses. Without them, tail-relative defaults.
-   `hstab` may instead be in the station form the lifting-surface builder reads
-   (`display/lifting-surface.js`, one builder for stabiliser, fin and wing in turn):
-   `stations` [{ y, le, te, z, t }] root → tip and `surfaces` [{ name, from, to,
-   hinge: [f0, f1] }], each control surface a span range with a straight hinge through
-   those chord fractions. The section is the symmetric NACA four-digit form; the root
-   slides onto the measured fuselage; each control surface is its own piece, cut at the
-   hinge, listed in `geo.anim.surfaces` (axis + vertices) and turned by `deflect()` in
-   both renderers. The A350's elevator follows the pitch acceleration (the stabiliser
-   trims, so it stands near neutral in steady flight). `scripts/glb-surface.mjs`
-   measures the block from a GLB: the span rows, and the hinge from the panel lines.
+   `hstab` and `vstab` may instead be in the station form the lifting-surface builder
+   reads (`display/lifting-surface.js`, one builder for stabiliser, fin and wing in
+   turn): `stations` root → tip — [{ y, le, te, z, t }] for the stabiliser, [{ z, le,
+   te, t }] for the fin (span up z) — and `surfaces` [{ name, from, to, hinge: [f0,
+   f1] }], each control surface a span range with a straight hinge through those chord
+   fractions. The section is the symmetric NACA four-digit form; the root slides onto
+   the measured fuselage (its side, its top); each control surface is its own piece,
+   cut at the hinge, listed in `geo.anim.surfaces` (axis + vertices) and turned by
+   `deflect()` in both renderers. The A350's elevator follows the pitch acceleration
+   (the stabiliser trims, so it stands near neutral in steady flight), its rudder
+   what the yaw model turns it by (pedals + trim + TAC, to `handling.rudderMaxDeg`).
+   A station-form fin includes its dorsal fillet (no `dorsalFillet` block); the Swiss
+   cross sits on its outline up to the rudder's top, the livery's gap line on the
+   rudder's own outline (`geo.rudderRim`). `scripts/glb-surface.mjs` measures the
+   block from a GLB (`--vertical` for a fin): the span rows, and the hinge from the
+   panel lines.
    The optional `nose.profile` is the lofted nose: four curves along the fuselage, as the
    drawing's side and top views give them — crown `top`, keel `bot`, half-width `hw` and
    the height of the widest points `zw` (NM, at stations `vF` from the tip aft). The
