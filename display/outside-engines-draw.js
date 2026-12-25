@@ -314,6 +314,7 @@ export function drawEnginePylons(rc) {
     const _engs = [{
       ey: _wbGeo.ey ?? _ey, ez: _wbGeo.ez ?? _ez, er: _wbGeo.er ?? _er, efr: _wbGeo.efr ?? (_wbGeo.er ?? _er)*1.2,
       eA: _wbGeo.eApos, eB: _wbGeo.eBpos, eC: _wbGeo.eCpos, eE: _wbGeo.eEpos, cn: _wbGeo.coreNozzle,
+      nac: _wbGeo.nacelle,
     }];
     if (_oey2) _engs.push({
       ey: _oey2, ez: _oEzForOuter, er: _wbGeo.er ?? _er, efr: (_wbGeo.er ?? _er)*1.2,
@@ -325,7 +326,8 @@ export function drawEnginePylons(rc) {
       if (e.eA == null || e.eB == null || e.eC == null || e.eE == null) continue;
       const halfT = e.er * 0.22, M = 10;
       // nacelle radius along x: intake→fan bulge (efr@eB) → core (er@eC) → core aft
-      const nacR = (x) => x >= e.eB ? _ilerp(x, e.eA, e.er, e.eB, e.efr)
+      const nacR = e.nac ? (x => e.nac.outerAt(e.eA - x))      // a nacelle profile: its outside
+                 : (x) => x >= e.eB ? _ilerp(x, e.eA, e.er, e.eB, e.efr)
                         : x >= e.eC ? _ilerp(x, e.eB, e.efr, e.eC, e.er) : e.er;
       for (const sgn of [1, -1]) {
         const yc = sgn * e.ey;
@@ -668,12 +670,13 @@ export function drawFanFaces(rc) {
          Fan ring is the fan cowl (≈1.2× bore), so scale 0.83 → bore-sized fan. */
       const _rHub = pts[_b+158], _rFan = pts[_b+28];
       const _lHub = pts[_b+159], _lFan = pts[_b+68];
+      const _fanSc = _wbGeo?.fanScale ?? 0.83;   // a nacelle profile: the measured fan's share of the fan-cowl ring
       if (_rHub && _rFan && _rHub.d < _rFan.d && !_fusOccluded(_rHub, _eXpos) && _cpCamF > 0.10)
         _drawEngineInlet(_rHub, _ringRad(_rHub, [20,21,22,23,24,25,26,27]),
-          [28,29,30,31,32,33,34,35].map(i=>pts[_b+i]).filter(Boolean), 0.83);
+          [28,29,30,31,32,33,34,35].map(i=>pts[_b+i]).filter(Boolean), _fanSc);
       if (_lHub && _lFan && _lHub.d < _lFan.d && !_fusOccluded(_lHub, _eXpos) && _cpCamF > 0.10)
         _drawEngineInlet(_lHub, _ringRad(_lHub, [60,61,62,63,64,65,66,67]),
-          [68,69,70,71,72,73,74,75].map(i=>pts[_b+i]).filter(Boolean), 0.83);
+          [68,69,70,71,72,73,74,75].map(i=>pts[_b+i]).filter(Boolean), _fanSc);
 
       /* Outer engines (A340) — no ring vertices; project the lip hub/rim and a
          fan-plane ring (radius _er2 = bore) at the same nacelle position. */

@@ -3,6 +3,7 @@
 import { buildTube, buildWingSurface, computeFaceNormals } from './outside-shared.js';
 import { buildLiftingSurface, rotate } from './lifting-surface.js';
 import { wingPlanform } from './wing-planform.js';
+import { nacelleLines } from './nacelle.js';
 
 export const _r   = 0.0025;        // fuselage radius
 export const _nr1 = _r * 0.3827;  // nose/tail ring radii (sin π/8, π/4, 3π/8)
@@ -132,11 +133,14 @@ export function _buildWB(np, opts = {}) {
   const wzShift = (np.wing?.rootZ ?? -wr) + wr;
   const ey  = np.ey  ?? _ey;
   let   ez  = np.ez  ?? _ez;
-  const er  = np.er  ?? _er;
-  const efr = er * (np.fanCowlRatio ?? 1.20);   // fan-cowl bulge ratio (GE90 fat ~1.28, CFM56 lean ~1.15)
+  /* a nacelle as a measured profile (engine.nacelle, display/nacelle.js): the five rings below
+     are derived from it (the paintovers and the pylon read them); its lathe is the visible skin */
+  const _nac = np.nacelle ? nacelleLines(np.nacelle) : null;
+  const er  = _nac ? _nac.rings.r[0] : np.er ?? _er;
+  const efr = _nac ? _nac.rings.r[1] : er * (np.fanCowlRatio ?? 1.20);   // fan-cowl bulge ratio (GE90 fat ~1.28, CFM56 lean ~1.15)
   const ef7 = efr * 0.7071;
   const e7  = er  * 0.7071;
-  const erc = np.erc ?? _erc;
+  const erc = _nac ? _nac.rings.r[4] : np.erc ?? _erc;
   const e7c = erc * 0.7071;
   const pz  = (np.pz  ?? _pz) + wzShift;   // pylon top follows the wing underside
 
@@ -148,12 +152,14 @@ export function _buildWB(np, opts = {}) {
      has a long, tapered, visible nozzle; a CFM56 ends bluntly (nozzle near TR-aft). */
   const _nprof = np.nacelleProfile ?? [0.004, 0.006, 0.007, 0.008];
   const eA = np.engineX ?? (0.005 + exOff);   // intake ring face (wing rootLE, or explicit engineX)
-  const eB = eA - _nprof[0] * eLen;  // fan cowl ring
-  const eC = eA - _nprof[1] * eLen;  // TR forward ring / pylon aft
-  const eD = eA - _nprof[2] * eLen;  // TR aft ring
-  const eE = eA - _nprof[3] * eLen;  // nozzle ring
+  const _nx = _nac ? _nac.rings.x.slice(1) : _nprof.map(o => o * eLen);
+  const eB = eA - _nx[0];  // fan cowl ring
+  const eC = eA - _nx[1];  // TR forward ring / pylon aft
+  const eD = eA - _nx[2];  // TR aft ring
+  const eE = eA - _nx[3];  // nozzle ring
   const ePF = eA - 0.002 * eLen;     // pylon fwd attach
   const _rBody = np.nacelleBody ?? er;                 // body rings eC/eD radius (fat fan cowl on the 737)
+  const _rC = _nac ? _nac.rings.r[2] : _rBody, _rD = _nac ? _nac.rings.r[3] : _rBody;
   const _flat  = np.nacelleFlatBottom ?? [0,0,0,0,0];  // per-ring flat-bottom amount [eA..eE], model units
 
   /* Derive all wing constants from the per-aircraft wing spec. A wing in the station
@@ -281,11 +287,11 @@ export function _buildWB(np, opts = {}) {
     [-0.0175*ts,-hstabY,    0.001    ],  //  b+19 L h-stab tip aft
     /* R engine rings (b+20..59) — intake er · fan-cowl efr · body _rBody · nozzle erc; flat-bottom per ring */
     ..._engRing(eA, ey, ez, er,     1, _flat[0]), ..._engRing(eB, ey, ez, efr,    1, _flat[1]),
-    ..._engRing(eC, ey, ez, _rBody, 1, _flat[2]), ..._engRing(eD, ey, ez, _rBody, 1, _flat[3]),
+    ..._engRing(eC, ey, ez, _rC, 1, _flat[2]), ..._engRing(eD, ey, ez, _rD, 1, _flat[3]),
     ..._engRing(eE, ey, ez, erc,    1, _flat[4]),
     /* L engine rings (b+60..99) */
     ..._engRing(eA, -ey, ez, er,     -1, _flat[0]), ..._engRing(eB, -ey, ez, efr,    -1, _flat[1]),
-    ..._engRing(eC, -ey, ez, _rBody, -1, _flat[2]), ..._engRing(eD, -ey, ez, _rBody, -1, _flat[3]),
+    ..._engRing(eC, -ey, ez, _rC, -1, _flat[2]), ..._engRing(eD, -ey, ez, _rD, -1, _flat[3]),
     ..._engRing(eE, -ey, ez, erc,    -1, _flat[4]),
     /* Winglets (262-265) */
     [_wgTipLEx,  wy, wz],[_wgTipLEx-_wgWtc,  wy, wz],   // b+100/101 R winglet tip LE/TE (raked, TE decoupled from wing TE)
@@ -811,7 +817,7 @@ export function _buildWB(np, opts = {}) {
   /* Core nozzle (data-driven stepped exhaust, e.g. GE90) — a concentric octagonal
      lofted tube behind the fan cowl, from np.coreNozzle = [[xOffsetFromIntake, radius]].
      Both engines; dark engine-interior colour (10). Appended (own vertex indices). */
-  if (np.coreNozzle && np.coreNozzle.length >= 2) {
+  if (!_nac && np.coreNozzle && np.coreNozzle.length >= 2) {   // a nacelle profile lathes its own core
     for (const sgn of [1, -1]) {
       const ecy = sgn * ey, cnRows = [];
       for (const [xo, rr] of np.coreNozzle) {
@@ -835,8 +841,9 @@ export function _buildWB(np, opts = {}) {
   }
 
   /* Fan spinner — a forward-pointing cone at each engine intake (3-D, so it shows
-     from the side where the 2-D fan face goes edge-on). Dark, sized off the fan. */
-  {
+     from the side where the 2-D fan face goes edge-on). Dark, sized off the fan. A nacelle
+     profile lathes its own. */
+  if (!_nac) {
     const spR = er * 0.16, spR7 = spR * 0.7071;
     for (const sgn of [1, -1]) {
       const scy = sgn * ey, base = V_.length;
@@ -942,7 +949,35 @@ export function _buildWB(np, opts = {}) {
       _engCfg.push({ yc:  ey2, ys:  1, ez: ez2, xs: _xsOut });
       _engCfg.push({ yc: -ey2, ys: -1, ez: ez2, xs: _xsOut });
     }
-    for (const _ec of _engCfg) {
+    const cap = (rbase, rev, n = NE) => { const f = []; for (let s = 0; s < n; s++) f.push(rbase + (rev ? n-1-s : s)); return f; };
+    /* a nacelle profile: its lines lathed round the axis — the shell (duct, lip, outside), the core
+       (cowl, nozzle exit, plug), the spinner — and the fan's disc, dark both ways (the 2-D fan face
+       paints over it from the front; from behind it closes the duct) */
+    const NL = opts.fineSurfaces ? 48 : NE;
+    for (const _ec of _nac ? _engCfg : []) {
+      const { yc, ys, xs: _xs } = _ec, zc = _ec.ez, x0 = _xs[0];
+      const ring = (x, rr) => {
+        const r0 = V_.length;
+        for (let k = 0; k < NL; k++) { const th = k / NL * Math.PI * 2; V_.push([x0 - x, yc + Math.sin(th) * rr * ys, zc + Math.cos(th) * rr]); }
+        return r0;
+      };
+      const lathe = line => {
+        let a = ring(line[0][0], line[0][1]);
+        for (let i = 1; i < line.length; i++) {
+          const nb = ring(line[i][0], line[i][1]);
+          for (let k = 0; k < NL; k++) {
+            const kj = (k + 1) % NL;
+            F_.push(ys > 0 ? [a+k, a+kj, nb+kj, nb+k] : [a+k, nb+k, nb+kj, a+kj]); FC_.push(line[i][2]);
+          }
+          a = nb;
+        }
+      };
+      lathe(_nac.shell); lathe(_nac.core); lathe(_nac.spinner);
+      const fd = ring(_nac.fan.x, _nac.innerAt(_nac.fan.x));
+      F_.push(cap(fd, ys > 0, NL)); FC_.push(10);
+      F_.push(cap(fd, ys < 0, NL)); FC_.push(10);
+    }
+    for (const _ec of _nac ? [] : _engCfg) {
       const { yc, ys, xs: _xs } = _ec, _ecz = _ec.ez;
       const rbHi = [];
       for (let ri = 0; ri < 5; ri++) {
@@ -957,7 +992,6 @@ export function _buildWB(np, opts = {}) {
           FC_.push(_gapCol[g]);
         }
       }
-      const cap = (rbase, rev) => { const f = []; for (let s = 0; s < NE; s++) f.push(rbase + (rev ? NE-1-s : s)); return f; };
       F_.push(cap(rbHi[0], ys > 0)); FC_.push(10);   // intake bore  (+x normal, dark)
       F_.push(cap(rbHi[4], ys < 0)); FC_.push(10);   // nozzle exit  (-x normal, dark)
       if (_chevD > 0) {   // fan-cowl TE chevrons — aft-pointing teeth on the eE (nozzle) ring
@@ -1087,7 +1121,8 @@ export function _buildWB(np, opts = {}) {
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
     ey2: np.ey2, er: np.er, erc: np.erc, pz: np.pz, exOff, eLen, efr,
-    eApos: eA, eBpos: eB, eCpos: eC, eDpos: eD, eEpos: eE, coreNozzle: np.coreNozzle,
+    eApos: eA, eBpos: eB, eCpos: eC, eDpos: eD, eEpos: eE, coreNozzle: _nac ? _nac.coreNozzle : np.coreNozzle,
+    nacelle: _nac, fanScale: _nac?.fanScale,
     anim: { r_rt, r_hs, r_ail, r_sp_rt, r_sp_hs, surfaces } };
 }
 
@@ -1232,6 +1267,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     nacelleFlatBottom: jGeo.nacelleFlatBottom ?? baseNp.nacelleFlatBottom,
     cowlTopToWingTop:  jGeo.cowlTopToWingTop  ?? baseNp.cowlTopToWingTop,
     chevronDepth:      jGeo.chevronDepth      ?? baseNp.chevronDepth,
+    nacelle:       aircraft.engine?.nacelle ?? baseNp.nacelle,   // the engine model's shape (display/nacelle.js)
     bellyFairing:  aircraft.bellyFairing ?? baseNp.bellyFairing,
   };
 }

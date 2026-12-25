@@ -12,6 +12,7 @@
 
 import { str, num, bool, open, oneOf, arrayOf, mapOf, anyOf, object } from './check.js';
 import { com } from './mission.js';
+import { nacelle } from './engine.js';
 import { ENGINE, ENGINE_TYPE, INSTRUMENT, INSTRUMENT_SIZE, PANEL, VEHICLE, ZONE_TOKEN, valuesOf } from '../vocab.js';
 
 const GLASS_JET = [PANEL.AIRBUS, PANEL.E190];   // panels that drive the turbofan A/THR + N1 system
@@ -33,7 +34,9 @@ const engine = object(
     installation: object({ mDO: num, ctDO: num, sRefM2: num }, { required: ['mDO', 'ctDO', 'sRefM2'], doc: { source: str } }),
     /* the reverser is the nacelle's, often the airframe maker's: overrides the engine file's (core/schema/engine.js) */
     reverser: object({ netReverseFraction: num, maxN1: num, deployS: num }, { doc: { source: str } }),
-    chevrons: bool, nacellePaint: arrayOf(num) },   // last two: 3D model
+    /* the nacelle's shape is the engine model's (core/schema/engine.js): the aircraft's overrides the engine file's */
+    nacelle,
+    chevrons: bool, nacellePaint: arrayOf(num) },   // last three: 3D model
   { doc: { model: str, description: str }, required: ['count'] },
 );
 /* The APU — an engine of its own (core/engine.js); startTime is its start-up recording's length */
