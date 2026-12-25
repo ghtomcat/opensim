@@ -172,6 +172,41 @@ On the wheels the yaw model holds the nose with the nosewheel's side friction on
 
 None of the airliners (a220, a340, a350, b737, b737max9, b777-300er, e190, an225) has `handling`, so the defaults apply — and since the rates work, the AP banks a 737 to 25° in about 1.5 s. A real airliner's autopilot rolls far more gently (a few degrees per second — from memory, not checked) and its roll rate at full deflection is lower than a fighter's. **Fix:** `handling.rollRate` / `pitchRate` per jet from a source (the AP's roll-rate limit and the aircraft's roll rate are two things — maybe a separate AP limit). **Done when:** each jet's rates name their source, and the AP's turn entry looks like the real one.
 
+### Roll control is one roll rate — which surfaces roll the aircraft, and how far, is not in the data
+*Found 2026-12-25 (wing step 5, the spoilers) · `display/outside.js` (the ailerons' and spoilers' drive), `display/wing-planform.js` (`spoilerUp`), `aircraft/*.json` `spoilers`, `handling`*
+
+**Symptom.** In the air the drawing moves the ailerons and the roll spoilers from one number, the roll rate over the full roll rate (`handling.rollRate`, 30°/s without one): the ailerons to `handling.aileronMaxDeg` (25° without one), the spoilers listed in `spoilers.panels.roll` up to `spoilers.maxDeg.roll` on the wing rolling down, past a tenth of the full rate. Every aircraft gets the same blend; none of the numbers is sourced.
+
+**Cause (verified).** No aircraft says how its roll control is shared out. Real types differ — which spoiler panels help roll, from how much wheel or stick they come in and how far they go, whether the ailerons droop with the flaps, whether outboard ailerons are locked out at high speed, whether a speed brake already out changes the roll spoilers' share. (From memory, to be checked per type: Airbus types droop their ailerons with the flaps; several Boeing wide-bodies lock their outboard ailerons out at cruise speed.) And the surfaces follow the roll *rate*, so they move after the aircraft does; the real ones lead it, from the roll command.
+
+**Fix.** Roll control as data, per aircraft, beside the panels' allocation already in `spoilers`: per roll surface (the ailerons by name, the roll spoiler panels) its full travel and the share of the roll command where it starts and is full; `aileronDroop` per flap stage (or in the flap table); a lockout `{ aboveKt, surfaces }`; how a deployed speed brake combines with roll (today: added on the rolling-down wing, taken away on the other). The drive reads the roll command (the pilot's input or the autopilot's) instead of the rate. The same allocation feeds the physics (next entry). Only the A350 has a station-form wing with measured ailerons and spoilers so far; the others need their wings measured (the lifting-surface builder) before their surfaces can be drawn.
+
+**Sources wanted (the A350's stand-ins).** Which spoiler panels do roll, speed brake and ground (now 3–8, 2–7, 1–8), their angles (35°, 35°, 50°), the ailerons' travel (25°), aileron droop; the flap angles 16/22/31° and the spoiler droop 2.5/5/9° (assumed in the flap study; the ICAS 2014 paper's 12° droop limit as cited); the A350's flap table has no FULL stage.
+
+**Done when.** Each jet with a measured wing names its roll surfaces and their shares from a source; the drawing leads the roll from the command; the stand-ins above are replaced or marked as kept.
+
+**Affects.** The outside view's control surfaces (the A350 now, every airliner once its wing is measured); the physics entry below.
+
+### Spoilers in the air do nothing to the physics — no speed-brake drag, no roll spoilers, a fixed lift dump on the ground
+*Found 2026-12-25 (wing step 5) · `core/forces.js` (`groundSpoiler`), `core/flightmodel.js` (`_sbRamp`, `grT`), `core/flaps.js` (the lever), `core/yaw.js`, `display/wing-planform.js` (`spoilerUp`)*
+
+**Symptom.** With the speed brake at FULL in flight the panels are drawn up (wing step 5), but the aircraft doesn't slow or sink faster. On the ground the spoilers dump a fixed half of the lift and add the aircraft's one `spoilers.drag`, whichever panels deploy and however far.
+
+**Cause (verified).** `groundSpoiler(ac, deployed, ramp)` is the spoilers' only effect, and its ramp is `min(1, grT / 1.5)` with `grT` the seconds on the wheels — 0 in the air, so FULL airborne gives `{ cd: 0, lift: 1 }`. The roll spoilers exist only in the drawing; the roll model is a rate (`handling.rollRate`), and the yaw model (`core/yaw.js`) has no term for one wing's spoilers.
+
+**Fix.**
+- **One panel state, in core.** Move the allocation (`spoilerUp`) from `display/` to core: each panel's angle per side in `S`, moved at an actuator rate (from the data), from the lever, the wheels and the roll command. The physics and the drawing both read it; the display's smoothing goes (the actuator rate is the real lag).
+- **Speed brake in flight.** Drag and lift loss from the deployed panels — their measured area (the wing's `spoilers` surfaces give span and chord) times a coefficient of their angle, per aircraft — or, for a wing not measured yet, a per-aircraft `spoilers.speedbrakeDrag`. Less lift at the same angle of attack: the aircraft pitches up or sinks — the descent-rate effect a pilot uses it for.
+- **Ground spoilers from the panels.** The lift dump and the drag from the panels deployed and their angle, not a fixed half and one coefficient; partial deployment where a type has it (from a source).
+- **Roll spoilers.** Their lift loss on one wing adds to the roll authority (the full roll rate becomes what the surfaces give, not one number), and their drag on that wing yaws the nose toward the turn (`core/yaw.js`) — the spoilers' answer to the ailerons' adverse yaw.
+- **Limits per type** (from sources): where a speed brake is inhibited or retracts by itself (some types in landing configuration, at high angle of attack or with the thrust levers forward — to be checked per type, `core/flaps.js` already retracts deployed ground spoilers when the thrust is advanced).
+
+**Baseline.** Not measured yet: a descent at FULL vs RET from FL100 at 250 kt (the A350, `lszh-approach`-like start) gives the same vertical speed and speed today; the after-fix figures should match a source's speed-brake effectiveness where one is found.
+
+**Done when.** FULL in flight slows the aircraft or steepens its descent by a sourced amount; the ground lift dump and drag follow the deployed panels; roll spoilers add roll authority and proverse yaw; the drawing reads the same panel state as the physics.
+
+**Affects.** `core/forces.js`, `core/flightmodel.js`, `core/yaw.js`, `core/flaps.js`, the takeoff-distance stop case (`core/takeoff-distance.js` uses `groundSpoiler`), the landing distances, training (speed-brake use on descent, the rejected takeoff).
+
 ### Energy stall double-counts the lift deficit (fixed)
 *Found 2026-10-11 · `tickPhysics()` in `core/physics.js`, comment "Energy stall: L < W"*
 
