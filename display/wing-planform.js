@@ -45,3 +45,18 @@ export function wingPlanform(wing) {
   _cache.set(wing, pl);
   return pl;
 }
+
+/** The flaps' travel at flap position `pos` (S.flapPos, the stage index, smoothed —
+    interpolated between the stages as core/forces.js flapCoeffs does): each stage's
+    `deg` (the flap angle, trailing edge down), `travel` (along a track, a fraction of
+    the flap's chord) and `droop` (the spoilers', degrees down) → { deg, travel, droop }.
+    `own` — a flap's own angles per stage — stands in for the table's deg. */
+export function flapTravel(flaps, pos, own = null) {
+  const list = flaps ?? [];
+  if (!list.length) return { deg: 0, travel: 0, droop: 0 };
+  const fi = Math.max(0, Math.min(list.length - 1, Math.floor(pos))), ff = Math.min(1, Math.max(0, pos - fi));
+  const f1i = Math.min(fi + 1, list.length - 1), f0 = list[fi], f1 = list[f1i];
+  const lerp = k => (f0[k] ?? 0) + ((f1[k] ?? 0) - (f0[k] ?? 0)) * ff;
+  const deg = own ? (own[fi] ?? 0) + ((own[f1i] ?? 0) - (own[fi] ?? 0)) * ff : lerp('deg');
+  return { deg, travel: lerp('travel'), droop: lerp('droop') };
+}

@@ -11,8 +11,8 @@ import { renderTerrain } from './terrain.js?v=2';
 import { getMapReservedRight } from './map.js';
 
 import { computeFaceNormals, _buildRocket, animHinge } from './outside-shared.js';
-import { deflect } from './lifting-surface.js';
-import { wingPlanform } from './wing-planform.js';
+import { deflect, moveFlap } from './lifting-surface.js';
+import { wingPlanform, flapTravel } from './wing-planform.js';
 import { _buildPP, _acPropFromJson } from './outside-pp.js';
 import {
   _r, _WB_WING_DEFAULT, _WB_NP, _buildWB, _acGeoFromJson, _wbCache, _GV, _LIGHTS_wb
@@ -908,6 +908,13 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
         if (h.name === 'elevator') deflect(verts, h, -elevCmd * 20 * DEG, _wbV);   // nose up → trailing edge up
         else if (h.name === 'rudder') deflect(verts, h, -rudCmd * rudMax * DEG, _wbV);   // + turns it left
         else if (h.kind === 'aileron') deflect(verts, h, -h.side * rollCmd * ailMax * DEG, _wbV);   // + = TE down
+        else if (h.kind === 'flap' && flap > 0) {
+          /* the flap's mechanism (its seam, pivots or track — docs/architecture.md) at the
+             stage values interpolated at the smoothed flap position */
+          moveFlap(verts, h, flapTravel(S.aircraft?.flaps, flap, h.deg), _wbV);
+        }
+        else if (h.kind === 'spoiler' && flap > 0) deflect(verts, h, flapTravel(S.aircraft?.flaps, flap).droop * DEG, _wbV);   // drooping with the flaps
+        else if (h.kind === 'fairing' && flap > 0) deflect(verts, h, h.ratio * flapTravel(S.aircraft?.flaps, flap).deg * DEG, _wbV);   // a pod's hinged back part
       if (flap > 0) {
         const fa = flap * 15 * DEG;
         const { r_rt, r_hs } = _wbGeo.anim;

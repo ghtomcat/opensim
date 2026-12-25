@@ -1,7 +1,7 @@
 /* OpenSim — display/outside-wb.js
    Wide-body jet geometry (A220/A340/A350/B737/E190). */
 import { buildTube, buildWingSurface, computeFaceNormals } from './outside-shared.js';
-import { buildLiftingSurface } from './lifting-surface.js';
+import { buildLiftingSurface, rotate } from './lifting-surface.js';
 import { wingPlanform } from './wing-planform.js';
 
 export const _r   = 0.0025;        // fuselage radius
@@ -1010,7 +1010,7 @@ export function _buildWB(np, opts = {}) {
     for (let i = 0; i < ls.F.length; i++) { F_.push(ls.F[i].map(v => v + o)); FC_.push(ls.FC[i]); }
     for (const e of ls.E) E_.push([e[0] + o, e[1] + o]);
     for (const h of ls.hinges) surfaces.push({ ...h, idx: h.idx.map(v => v + o),
-      rim: { up: h.rim.up.map(v => v + o), lo: h.rim.lo.map(v => v + o) } });
+      ...(h.rim ? { rim: { up: h.rim.up.map(v => v + o), lo: h.rim.lo.map(v => v + o) } } : {}) });
   };
   if (_hsNew) {
     const ls = buildLiftingSurface(_hd, { fine: !!opts.fineSurfaces, col: 3, seat: _tailData ? _fusHalfW : null });
@@ -1045,10 +1045,11 @@ export function _buildWB(np, opts = {}) {
      winglet's upright part: from its first station canted 45° or more to the tip. */
   let wingFaces = null;
   if (_wPl) {
-    const ls = buildLiftingSurface({ stations: np.wing.stations, surfaces: np.wing.surfaces }, { fine: !!opts.fineSurfaces, col: 1,
+    const ls = buildLiftingSurface({ stations: np.wing.stations, surfaces: np.wing.surfaces, fairings: np.wing.fairings }, { fine: !!opts.fineSurfaces, col: 1,
       seat: _tailData ? _fusHalfW : null });
     const f0 = F_.length;
     _addSurface(ls);
+    _wingFairings(np.wing, _wPl, V_, F_, FC_, surfaces);   // the flap-track pods, part of the wing
     wingFaces = [f0, F_.length];
     for (let i = f0; i < F_.length; i++)
       if (F_[i].every(v => Math.abs(V_[v][1]) >= _wPl.tipY - 1e-9)) FC_[i] = 9;
@@ -1088,6 +1089,83 @@ export function _buildWB(np, opts = {}) {
     ey2: np.ey2, er: np.er, erc: np.erc, pz: np.pz, exOff, eLen, efr,
     eApos: eA, eBpos: eB, eCpos: eC, eDpos: eD, eEpos: eE, coreNozzle: np.coreNozzle,
     anim: { r_rt, r_hs, r_ail, r_sp_rt, r_sp_hs, surfaces } };
+}
+
+/* The flap-track fairings of a station-form wing (wing.fairings: [{ y, aft?, rings: [{ x,
+   hw, top, bot }] }], measured — scripts/glb-surface.mjs --wing): each pod lofted through
+   its rings (an 8-point ellipse each: half-width hw, from bot up to top — the top inside
+   the wing), both sides, in the wing colour; nose and tail capped. Its back part moves
+   as `aft` says (docs/architecture.md, flap mechanisms): from `split` (a fraction of the
+   pod's length; left out: the pivot of the flap above, else that flap's seam) it joins
+   the flap's moving vertices — `follows: 'flap'`, rigidly — or, with `ratio`, turns
+   that share of the flap's angle about its own split (a hinge of its own,
+   kind 'fairing'). No `aft`: a fixed pod. A split ring is doubled, each part capped. */
+function _wingFairings(wing, pl, V_, F_, FC_, surfaces) {
+  const NR = 8;
+  for (const fd of wing.fairings ?? []) for (const side of [1, -1]) {
+    const fl = (wing.surfaces ?? []).find(s => s.kind === 'flap' && fd.y >= s.from && fd.y <= s.to);
+    const h = fl && surfaces.find(q => q.name === fl.name && q.side === side);
+    const R = fd.rings, x0 = R[0].x, x1 = R.at(-1).x;
+    /* where the back part starts */
+    let sx = null;
+    if (fd.aft && h) {
+      if (fd.aft.split != null) sx = x0 + fd.aft.split * (x1 - x0);
+      else {
+        const pv = h.pivots?.find(q => Math.abs(q.y - fd.y) < 1e-9);
+        if (pv) sx = pv.p[0];
+        else { const t = (fd.y - fl.from) / (fl.to - fl.from), f = fl.hinge[0] + t * (fl.hinge[1] - fl.hinge[0]), p = pl.at(fd.y); sx = p.le - f * (p.le - p.te); }
+      }
+      if (!(sx < x0 && sx > x1)) sx = null;
+    }
+    /* the rings, with the split ring put in (twice: the fixed part's tail, the moving part's nose) */
+    const rings = [];
+    for (let i = 0; i < R.length; i++) {
+      rings.push({ ...R[i], mov: sx != null && R[i].x < sx });
+      if (sx != null && i < R.length - 1 && R[i].x > sx && R[i + 1].x < sx) {
+        const u = (R[i].x - sx) / (R[i].x - R[i + 1].x), lr = k => R[i][k] + u * (R[i + 1][k] - R[i][k]);
+        const r = { x: sx, hw: lr('hw'), top: lr('top'), bot: lr('bot') };
+        rings.push({ ...r, mov: false, end: true }, { ...r, mov: true, start: true });
+      }
+    }
+    const mv = [];
+    const rows = rings.map(r => {
+      const o = V_.length, cz = (r.top + r.bot) / 2, rz = (r.top - r.bot) / 2;
+      for (let k = 0; k < NR; k++) { const a = k / NR * 2 * Math.PI; V_.push([r.x, side * fd.y + r.hw * Math.sin(a), cz + rz * Math.cos(a)]); }
+      if (r.mov) for (let k = 0; k < NR; k++) mv.push(o + k);
+      return { o, c: [r.x, side * fd.y, cz], r };
+    });
+    if (mv.length) {
+      if (fd.aft.ratio != null) {
+        /* its own hinge across the pod at the split, turning ratio × the flap's angle */
+        const sr = rows.find(q => q.r.start).c;
+        let a = [sr[0], sr[1] - 1e-4, sr[2]], b = [sr[0], sr[1] + 1e-4, sr[2]];
+        const tail = V_[rows.at(-1).o];
+        if (rotate(tail, a, b, 0.1)[2] > tail[2]) [a, b] = [b, a];
+        surfaces.push({ name: `${fl.name}-fairing`, kind: 'fairing', flap: fl.name, ratio: fd.aft.ratio, side, a, b, idx: mv });
+      } else h.idx.push(...mv);
+    }
+    /* a face wound to face away from `c` (the canvas culls by winding) */
+    const face = (idx, c, sgn = 1) => {
+      let nx = 0, ny = 0, nz = 0, mx = 0, my = 0, mz = 0;
+      for (let i = 0; i < idx.length; i++) {
+        const p = V_[idx[i]], q = V_[idx[(i + 1) % idx.length]];
+        nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
+        mx += p[0] / idx.length; my += p[1] / idx.length; mz += p[2] / idx.length;
+      }
+      const out = sgn * (nx * (mx - c[0]) + ny * (my - c[1]) + nz * (mz - c[2]));
+      F_.push(out < 0 ? [...idx].reverse() : idx); FC_.push(1);
+    };
+    const ring = Rw => Array.from({ length: NR }, (_, k) => Rw.o + k);
+    const cap = (Rw, dir) => face(ring(Rw), [Rw.c[0] - dir, Rw.c[1], Rw.c[2]]);   // dir +1: facing forward
+    for (let i = 0; i < rows.length - 1; i++) {
+      const A = rows[i], B = rows[i + 1];
+      if (A.r.end) { cap(A, -1); cap(B, 1); continue; }   // the split: the fixed tail and the moving nose
+      const mid = A.c.map((v, n) => (v + B.c[n]) / 2);
+      for (let k = 0; k < NR; k++) { const kj = (k + 1) % NR; face([A.o + k, A.o + kj, B.o + kj, B.o + k], mid); }
+    }
+    cap(rows[0], 1);        // nose cap, facing forward
+    cap(rows.at(-1), -1);   // tail cap, facing aft
+  }
 }
 
 /* Convert full aircraft JSON to the np-form _buildWB expects.

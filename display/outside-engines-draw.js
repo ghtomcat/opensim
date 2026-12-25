@@ -381,6 +381,7 @@ export function drawFlapTrackFairings(rc) {
     /* a wing in the station form: the pods' spread from its legacy stand-ins, each
        pod on the measured planform (chord and underside at its span) */
     const _ftPl  = wingPlanform(_ftwg0);
+    if (_ftPl && _ftwg0.fairings?.length) return;   // measured pods: built into the wing (outside-wb.js _wingFairings)
     const _ftwg  = _ftPl ? { ..._ftwg0, ..._ftPl.legacy(_wbGeo.r * 0.7071) } : _ftwg0;
     const _ftSpan = _ftwg.span;
     const _ftFB   = _ftwg.flapBreak ?? 0.72;
