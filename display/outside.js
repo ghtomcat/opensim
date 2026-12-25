@@ -894,12 +894,20 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
        to the aircraft's rudderMaxDeg (25° without one); right pedal → trailing edge right */
     const rudCmd   = _wbSurf.length ? Math.max(-1, Math.min(1, (S.rudder ?? 0) + (S.rudderTrim ?? 0) + (S.tacRudder ?? 0))) : 0;
     const rudMax   = S.aircraft?.handling?.rudderMaxDeg ?? 25;
-    if (flap > 0 || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01) {
+    /* Ailerons (the builder's, kind 'aileron'): the roll rate — in a steady roll the
+       ailerons stand against the roll damping, in a steady bank near neutral — full
+       travel (handling.aileronMaxDeg, 25° without one) at the aircraft's full roll rate
+       (handling.rollRate, the attitude model's, 30°/s without one); rolling right, the
+       right aileron's trailing edge up, the left's down */
+    const rollCmd  = _wbSurf.length ? Math.max(-1, Math.min(1, (S.rollRate ?? 0) / (S.aircraft?.handling?.rollRate ?? 30))) : 0;
+    const ailMax   = S.aircraft?.handling?.aileronMaxDeg ?? 25;
+    if (flap > 0 || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01 || Math.abs(rollCmd) > 0.005) {
       verts = _wbGeo.V_.map(v => v.slice());
       const _bL = _wbGeo.b, _wbV = _wbGeo.V_;
       for (const h of _wbSurf)
         if (h.name === 'elevator') deflect(verts, h, -elevCmd * 20 * DEG, _wbV);   // nose up → trailing edge up
         else if (h.name === 'rudder') deflect(verts, h, -rudCmd * rudMax * DEG, _wbV);   // + turns it left
+        else if (h.kind === 'aileron') deflect(verts, h, -h.side * rollCmd * ailMax * DEG, _wbV);   // + = TE down
       if (flap > 0) {
         const fa = flap * 15 * DEG;
         const { r_rt, r_hs } = _wbGeo.anim;
