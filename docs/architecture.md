@@ -368,6 +368,17 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    of the other fins, the livery's gap line follows `geo.rudderRim`. `scripts/glb-surface.mjs` measures the
    block from a GLB (`--vertical` for a fin): the span rows, and the hinge from the
    panel lines.
+   `wing` may be in the station form too: `stations` [{ y, le, te, z, t, cant }] — z the
+   chord line's height (the dihedral, station by station), `cant` the section's tilt
+   about its chord line in degrees (+ tip up; the winglet's rows, 0 when left out).
+   The A350's is measured (`glb-surface.mjs --wing`, the section rings in the file's
+   order, so the winglet's turned sections and not the fairing pods); no control
+   surfaces yet. The legacy wing's vertices stay as placeholders (their faces and
+   edges are not drawn); the livery's winglet anchors move onto the winglet. Pylons,
+   flap-track fairings, gear side-stays and wingtip lights read the measured planform
+   through `display/wing-planform.js` (`wingPlanform(wing)`: `at(y)`, the underside
+   along the chord, the last upright station as the tip, and the legacy fields the
+   stations stand in for); a legacy wing gets null and keeps its own formulas.
    The optional `nose.profile` is the lofted nose: four curves along the fuselage, as the
    drawing's side and top views give them — crown `top`, keel `bot`, half-width `hw` and
    the height of the widest points `zw` (NM, at stations `vF` from the tip aft). The

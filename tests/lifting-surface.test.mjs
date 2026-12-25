@@ -112,3 +112,43 @@ test('the wide-body build: the A350 fin from the builder, seated on the fuselage
   assert.equal(g.rudderRim.length, 2);
   assert.ok(g.rudderRim.flat().every(i => ru.idx.includes(i)), 'the outline turns with the rudder');
 });
+
+/* ── The wing: stations with cant (the winglet), the A350's measured wing ── */
+const wg = a350.wing;
+
+test('cant tilts a section about its chord line: thickness inboard as it turns up', () => {
+  const spec = { stations: [{ y: 0, le: 0.002, te: 0, z: 0, t: 0.0002 }, { y: 0.01, le: 0.002, te: 0, z: 0, t: 0.0002, cant: 90 }] };
+  const m = buildLiftingSurface(spec, { mirror: false });
+  /* the tip section turned upright: all its vertices at the chord line's height */
+  const out = m.V.filter(v => v[1] > 0.0095);
+  assert.ok(out.length > 4);
+  assert.ok(out.every(v => Math.abs(v[2]) < 1e-12), 'a 90° section is flat in z');
+  assert.ok(Math.min(...out.map(v => v[1])) < 0.01 - 0.00005, 'its thickness inboard of the station');
+});
+
+test('the A350 wing: span, area, winglet height and the upright tip from the stations', () => {
+  const tip = wg.stations.at(-1);
+  near(2 * tip.y * NM, a350.performance.wingSpan, 0.2, 'span (m)');
+  let A = wg.stations[0].y * (wg.stations[0].le - wg.stations[0].te);
+  for (let i = 1; i < wg.stations.length; i++) {
+    const a = wg.stations[i - 1], b = wg.stations[i];
+    A += (b.y - a.y) * ((a.le - a.te) + (b.le - b.te)) / 2;
+  }
+  near(2 * A * NM * NM, a350.performance.wingArea, 0.02 * a350.performance.wingArea, 'area within 2 % (m²)');
+  assert.ok(tip.cant > 70, 'the winglet ends near upright');
+  assert.ok((tip.z - wg.stations.find(s => s.cant > 0).z) * NM > 1.5, 'the winglet rises above the wing tip (m)');
+});
+
+test('the wide-body build: the A350 wing from the builder, seated, winglet coloured, no legacy wing faces', () => {
+  const g = _buildWB(_acGeoFromJson(a350, _WB_NP.default));
+  const [f0, f1] = g.wingFaces;
+  assert.ok(f1 > f0);
+  const FC = g.FC_.slice(f0, f1);
+  assert.ok(FC.every(c => c === 1 || c === 9) && FC.includes(9), 'wing (1) and winglet (9)');
+  assert.equal(g.FC_.filter(c => c === 1).length, FC.filter(c => c === 1).length, 'only the builder draws wing faces');
+  const V = [...new Set(g.F_.slice(f0, f1).flat())].map(i => g.V_[i]);
+  near(Math.max(...V.map(v => v[1])) * NM, 32.38, 0.05, 'half-span to the winglet (m)');
+  assert.ok(Math.min(...V.filter(v => v[1] > 0).map(v => v[1])) < wg.stations[1].y, 'root slid in onto the body');
+  /* the legacy fields the readers still use, from the stations */
+  near(g.wing.span, wg.stations.filter(s => !s.cant).at(-1).y, 1e-12, 'legacy span = the last upright station');
+});
