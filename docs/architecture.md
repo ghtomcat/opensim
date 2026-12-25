@@ -343,12 +343,20 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    world unit is the nautical mile, so 1 mm = 1/1,852,000 model units. Dependent parts
    are parametric: move the wing root and the engines, pylons and flap-track fairings
    follow; pylons are shaped to fit between nacelle and wing. The fuselage is a list of
-   rings: `nose.noseRings`, then the optional `geometry.tailRings` (every ring aft of
+   rings: `nose.noseRings` (or the rings sampled from the optional `nose.profile`, below), then the optional `geometry.tailRings` (every ring aft of
    the nose, same format; without it, five fixed rings stretched to `tailX`). With
    `tailRings` the fin and stabiliser roots sit on the measured fuselage.
    The optional `vstab` and `hstab` blocks give the fin's and the stabiliser's root and
    tip stations (LE, hinge, TE); `hstab` also its tip half-span and height, root height
    and thicknesses. Without them, tail-relative defaults.
+   The optional `nose.profile` is the lofted nose: four curves along the fuselage, as the
+   drawing's side and top views give them — crown `top`, keel `bot`, half-width `hw` and
+   the height of the widest points `zw` (NM, at stations `vF` from the tip aft). The
+   builder interpolates them (monotone cubic, in √distance from the tip) and samples
+   `profile.rings` rings (default 12) of two half-ellipses each, dense at the tip; they
+   replace `noseRings`, and the ring-index fields (`radomeRi`, `winFwdRi`, …) don't apply.
+   `scripts/glb-nose-profile.mjs` measures the profile from a DWG-derived GLB, ending
+   where the tail rings take over.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load

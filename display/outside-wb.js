@@ -971,7 +971,11 @@ export function _acGeoFromJson(aircraft, baseNp) {
   const nose = aircraft.nose ?? {};
   const jGeo = aircraft.geometry ?? {};
   const r    = jGeo.r ?? nose.r ?? baseNp.r ?? _r;
-  const rings = (nose.noseRings ?? baseNp.noseRings ?? []).map(rg => ({
+  /* nose.profile (the lofted nose, sampled here) replaces noseRings; the ring-index
+     fields (radomeRi, winFwdRi, …) index noseRings and don't apply to it. */
+  const _prof = nose.profile?.stations?.length ? nose.profile : null;
+  const rings = _prof ? sampleNoseProfile(_prof, nose.tipX ?? baseNp.tipX)
+    : (nose.noseRings ?? baseNp.noseRings ?? []).map(rg => ({
     ...rg, r: rg.rFrac != null ? r * rg.rFrac : rg.r,
     ...(rg.rzTopFrac != null ? { rzTop: r * rg.rzTopFrac } : {}),
   }));
@@ -981,11 +985,11 @@ export function _acGeoFromJson(aircraft, baseNp) {
     tipCz:         nose.tipCz         ?? baseNp.tipCz ?? 0,
     noseRings:     rings,
     r,
-    radomeRi:      nose.radomeRi      ?? baseNp.radomeRi,
-    winFwdRi:      nose.winFwdRi      ?? baseNp.winFwdRi,
-    winAftRi:      nose.winAftRi      ?? baseNp.winAftRi,
-    winSiInner:    nose.winSiInner    ?? baseNp.winSiInner,
-    winSiOuter:    nose.winSiOuter    ?? baseNp.winSiOuter,
+    radomeRi:      _prof ? undefined : nose.radomeRi ?? baseNp.radomeRi,
+    winFwdRi:      _prof ? undefined : nose.winFwdRi ?? baseNp.winFwdRi,
+    winAftRi:      _prof ? undefined : nose.winAftRi ?? baseNp.winAftRi,
+    winSiInner:    _prof ? undefined : nose.winSiInner ?? baseNp.winSiInner,
+    winSiOuter:    _prof ? undefined : nose.winSiOuter ?? baseNp.winSiOuter,
     cockpitPanels: nose.cockpitPanels ?? baseNp.cockpitPanels,
     cockpitPanelR: nose.cockpitPanelR ?? baseNp.cockpitPanelR,
     cockpitMask:   nose.cockpitMask   ?? baseNp.cockpitMask ?? null,
@@ -1022,6 +1026,47 @@ export function _acGeoFromJson(aircraft, baseNp) {
     chevronDepth:      jGeo.chevronDepth      ?? baseNp.chevronDepth,
     bellyFairing:  aircraft.bellyFairing ?? baseNp.bellyFairing,
   };
+}
+
+/** Monotone cubic interpolation (PCHIP, Fritsch–Carlson) through (xs, ys), xs
+    increasing → f(x); clamped to the end values outside. No overshoot between points. */
+export function pchip(xs, ys) {
+  const n = xs.length;
+  if (n === 1) return () => ys[0];
+  const h = [], dl = [];
+  for (let i = 0; i < n - 1; i++) { h[i] = xs[i + 1] - xs[i]; dl[i] = (ys[i + 1] - ys[i]) / h[i]; }
+  const m = new Array(n);
+  m[0] = dl[0]; m[n - 1] = dl[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (dl[i - 1] * dl[i] <= 0) { m[i] = 0; continue; }
+    const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+    m[i] = (w1 + w2) / (w1 / dl[i - 1] + w2 / dl[i]);
+  }
+  return x => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let i = 0; while (i < n - 2 && x > xs[i + 1]) i++;
+    const t = (x - xs[i]) / h[i], t2 = t * t, t3 = t2 * t;
+    return (2*t3 - 3*t2 + 1) * ys[i] + (t3 - 2*t2 + t) * h[i] * m[i] + (-2*t3 + 3*t2) * ys[i + 1] + (t3 - t2) * h[i] * m[i + 1];
+  };
+}
+
+/** The lofted nose: nose.profile's four curves (crown `top`, keel `bot`, half-width `hw`,
+    height of the widest points `zw` — absolute NM, at stations `vF` from the tip aft)
+    interpolated in √(distance from the tip) — the nose's half-width grows like a
+    square root there — and sampled into `nRings` rings of two half-ellipses each (the
+    buildTube ring format). Rings are spaced evenly in √distance: dense at the tip. */
+export function sampleNoseProfile(profile, tipX, nRings = profile.rings ?? 12) {
+  const st = [...profile.stations].sort((a, b) => b.vF - a.vF);
+  const us = st.map(s => Math.sqrt(Math.max(0, tipX - s.vF)));
+  const f = Object.fromEntries(['top', 'bot', 'hw', 'zw'].map(k => [k, pchip(us, st.map(s => s[k]))]));
+  const u0 = us[0], u1 = us[us.length - 1], rings = [];
+  for (let i = 0; i < nRings; i++) {
+    const u = u0 + (u1 - u0) * i / Math.max(1, nRings - 1);
+    const zw = f.zw(u);
+    rings.push({ vF: tipX - u * u, ry: f.hw(u), rzTop: f.top(u) - zw, rz: zw - f.bot(u), cz: zw, col: 0 });
+  }
+  return rings;
 }
 
 /* Build default geometry at startup; per-aircraft profiles are built on first load via _acGeoFromJson */
