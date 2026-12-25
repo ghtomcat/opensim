@@ -1,0 +1,208 @@
+/* OpenSim — display/lifting-surface.js
+   One builder for every lifting surface — the stabiliser first, then the fin and the
+   wing — from stations along the span, with the control surfaces as separate pieces
+   cut at their hinge that turn about it.
+
+   spec (NM, body frame: x forward, y right, z up)
+     stations  [{ y, le, te, z, t }]  root → tip: span position, leading and trailing
+               edge x, the chord line's height, the section's thickness
+     surfaces  [{ name, from, to, hinge: [f0, f1] }]  a control surface over the span
+               from → to; its hinge a straight line through the chord fractions f0 at
+               `from` and f1 at `to` (beyond the stations, of the end station's chord)
+
+   The section is the symmetric NACA four-digit thickness form with a closed trailing
+   edge (the GLB sections are symmetric, thickest at ~30 % chord). Every station is cut
+   at its hinge fraction: inside a control surface's span at the hinge line, elsewhere
+   at the nearest surface end's fraction, so stations keep one layout and the strip
+   between two stations is quads. Stations are added at the surfaces' ends.
+
+   opts
+     mirror  build the left side too (y → −y)                         default true
+     fine    more chord points (the WebGL view)                       default false
+     seat    (x, z) → the body's half-width there: the root station is slid along the
+             surface (each chord point's line from the next station) onto the body
+     col     colour slot of the surface                               default 3
+
+   Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
+   points; hinges [{ name, side, a, b, idx }]: the axis a → b
+   (a positive turn about it moves the trailing edge down) and the vertices that turn.
+   Turn them with deflect().                                                          */
+
+/* the NACA 00xx half-thickness at chord fraction c for a section t thick, closed TE */
+const halfT = (c, t) => 5 * t * (0.2969 * Math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
+
+/* chord points before the hinge (0 = LE … 1 = hinge) and after it (0 = hinge … 1 = TE) */
+const CHORD = {
+  coarse: { fwd: [0, 0.06, 0.48, 1], aft: [0, 1] },
+  fine:   { fwd: [0, 0.01, 0.04, 0.10, 0.20, 0.34, 0.50, 0.68, 0.85, 1], aft: [0, 0.35, 0.68, 1] },
+};
+
+export function buildLiftingSurface(spec, opts = {}) {
+  const { mirror = true, fine = false, seat = null, col = 3 } = opts;
+  const ch = fine ? CHORD.fine : CHORD.coarse;
+  const st0 = spec.stations;
+  if (!st0?.length || st0.length < 2) return null;
+  const yR = st0[0].y, yT = st0[st0.length - 1].y;
+
+  /* the planform at span y, linear between stations, the end station's beyond them */
+  const at = y => {
+    let i = 0; while (i < st0.length - 2 && st0[i + 1].y < y) i++;
+    const a = st0[i], b = st0[i + 1], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
+    return { y, le: a.le + f * (b.le - a.le), te: a.te + f * (b.te - a.te), z: a.z + f * (b.z - a.z), t: a.t + f * (b.t - a.t) };
+  };
+
+  /* the control surfaces: span clamped to the stations, hinge line x(y) through the ends */
+  const surf = (spec.surfaces ?? []).map(s => {
+    const p0 = at(s.from), p1 = at(s.to);
+    const x0 = p0.le - s.hinge[0] * (p0.le - p0.te), x1 = p1.le - s.hinge[1] * (p1.le - p1.te);
+    const hx = y => x0 + (y - s.from) / (s.to - s.from) * (x1 - x0);
+    return { name: s.name, y0: Math.max(yR, s.from), y1: Math.min(yT, s.to), hx };
+  }).filter(s => s.y1 > s.y0);
+
+  /* the stations, with one added at each surface end inside the span */
+  const ys = new Set(st0.map(s => s.y));
+  for (const s of surf) for (const y of [s.y0, s.y1]) if (![...ys].some(v => Math.abs(v - y) < 1e-9)) ys.add(y);
+  const S = [...ys].sort((a, b) => a - b).map(at);
+  const inS = (y, s) => y >= s.y0 - 1e-9 && y <= s.y1 + 1e-9;
+
+  /* each station's hinge fraction: on a surface's hinge line inside its span, else
+     the fraction at the nearest surface end (0.7 with no surfaces) */
+  for (const p of S) {
+    const frac = (s, y) => { const q = at(y); return (q.le - s.hx(y)) / (q.le - q.te); };
+    const own = surf.find(s => inS(p.y, s));
+    let h = 0.7;
+    if (own) h = frac(own, p.y);
+    else if (surf.length) {
+      let best = Infinity;
+      for (const s of surf) for (const y of [s.y0, s.y1]) if (Math.abs(y - p.y) < best) { best = Math.abs(y - p.y); h = frac(s, y); }
+    }
+    p.h = Math.max(0.3, Math.min(0.95, h));
+    p.surf = own ?? null;
+    /* chord fractions: LE … hinge … TE */
+    p.c = [...ch.fwd.map(u => u * p.h), ...ch.aft.slice(1).map(u => p.h + u * (1 - p.h))];
+  }
+  const K = S[0].c.length - 1;            // TE index
+  const kh = ch.fwd.length - 1;           // hinge index
+
+  const V = [], F = [], FC = [], E = [], hinges = [], outline = [];
+  /* a polygon, wound so its normal points along `out` (the canvas culls by winding) */
+  const face = (idx, out, c = col) => {
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < idx.length; i++) {
+      const p = V[idx[i]], q = V[idx[(i + 1) % idx.length]];
+      nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
+    }
+    F.push(nx * out[0] + ny * out[1] + nz * out[2] < 0 ? [...idx].reverse() : idx); FC.push(c);
+  };
+
+  for (const sg of mirror ? [1, -1] : [1]) {
+    /* the section points of station p at chord index k: upper (+1) / lower (−1) */
+    const pt = (p, k, ud) => {
+      const c = p.c[k], x = p.le - c * (p.le - p.te);
+      return [x, sg * p.y, p.z + ud * halfT(c, p.t)];
+    };
+    const up = [], lo = [];              // fixed vertices [station][k]
+    const mu = [], ml = [];              // moving vertices [station][k], k ≥ kh
+    S.forEach((p, i) => {
+      up[i] = []; lo[i] = [];
+      for (let k = 0; k <= K; k++) {
+        up[i][k] = V.length; V.push(pt(p, k, 1));
+        lo[i][k] = (k === 0 || k === K) ? up[i][k] : (V.push(pt(p, k, -1)), V.length - 1);
+      }
+      if (p.surf) {
+        mu[i] = []; ml[i] = [];
+        for (let k = kh; k <= K; k++) {
+          mu[i][k] = V.length; V.push(V[up[i][k]].slice());
+          ml[i][k] = k === K ? mu[i][k] : (V.push(V[lo[i][k]].slice()), V.length - 1);
+        }
+      }
+    });
+
+    /* the root onto the body: each root vertex slid along its line to the next station's */
+    if (seat) {
+      const slide = (i0, i1) => {
+        const P = V[i0], Q = V[i1], dy = Q[1] - P[1];
+        if (Math.abs(dy) < 1e-12) return;
+        let f = 0;
+        for (let n = 0; n < 4; n++) {
+          const x = P[0] + f * (Q[0] - P[0]), z = P[2] + f * (Q[2] - P[2]);
+          f = (sg * seat(x, z) - P[1]) / dy;
+        }
+        V[i0] = [P[0] + f * (Q[0] - P[0]), P[1] + f * dy, P[2] + f * (Q[2] - P[2])];
+      };
+      const done = new Set();
+      for (let k = 0; k <= K; k++) for (const [A, B] of [[up, up], [lo, lo]]) {
+        if (!done.has(A[0][k])) { done.add(A[0][k]); slide(A[0][k], B[1][k]); }
+      }
+      if (mu[0]) for (let k = kh; k <= K; k++) {
+        V[mu[0][k]] = V[up[0][k]].slice(); V[ml[0][k]] = V[lo[0][k]].slice();
+      }
+    }
+
+    /* the skin, strip by strip */
+    const UP = [0, 0, 1], DN = [0, 0, -1], AFT = [-1, 0, 0], FWD = [1, 0, 0], OUT = [0, sg, 0], IN = [0, -sg, 0];
+    for (let i = 0; i < S.length - 1; i++) {
+      const s = S[i].surf && S[i].surf === S[i + 1].surf ? S[i].surf : null;
+      const kEnd = s ? kh : K;
+      for (let k = 0; k < kEnd; k++) {
+        face([up[i][k], up[i][k + 1], up[i + 1][k + 1], up[i + 1][k]], UP);
+        face([lo[i][k], lo[i][k + 1], lo[i + 1][k + 1], lo[i + 1][k]], DN);
+      }
+      if (s) {
+        for (let k = kh; k < K; k++) {
+          face(k + 1 === K ? [mu[i][k], mu[i][K], mu[i + 1][K], mu[i + 1][k]] : [mu[i][k], mu[i][k + 1], mu[i + 1][k + 1], mu[i + 1][k]], UP);
+          face(k + 1 === K ? [ml[i][k], ml[i][K], ml[i + 1][K], ml[i + 1][k]] : [ml[i][k], ml[i][k + 1], ml[i + 1][k + 1], ml[i + 1][k]], DN);
+        }
+        face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);   // the fixed part's rear spar
+        face([mu[i][kh], mu[i + 1][kh], ml[i + 1][kh], ml[i][kh]], FWD);   // the surface's nose
+      }
+    }
+    /* a section's aft part (hinge → TE) as a polygon, of fixed or moving vertices */
+    const aftPoly = (U, L, i) => [...U[i].slice(kh), ...L[i].slice(kh, K).reverse()];
+    for (const s of surf) {
+      const i0 = S.findIndex(p => Math.abs(p.y - s.y0) < 1e-9), i1 = S.findIndex(p => Math.abs(p.y - s.y1) < 1e-9);
+      /* the ends: the surface's own cap, and the fixed neighbour's face it uncovers */
+      if (i0 > 0) { face(aftPoly(mu, ml, i0), IN); face(aftPoly(up, lo, i0), OUT); }
+      if (i1 < S.length - 1) { face(aftPoly(mu, ml, i1), OUT); face(aftPoly(up, lo, i1), IN); }
+      /* the hinge: its axis at mid-thickness through the end stations, oriented so a
+         positive turn moves the trailing edge down; the vertices that turn */
+      const mid = i => V[mu[i][kh]].map((v, n) => (v + V[ml[i][kh]][n]) / 2);
+      let a = mid(i0), b = mid(i1);
+      const idx = [];
+      for (let i = i0; i <= i1; i++) for (let k = kh; k <= K; k++) { idx.push(mu[i][k]); if (k < K) idx.push(ml[i][k]); }
+      const te = V[mu[(i0 + i1) >> 1][K]];
+      if (rotate(te, a, b, 0.1)[2] > te[2]) [a, b] = [b, a];
+      hinges.push({ name: s.name, side: sg, a, b, idx });
+      /* panel lines: the hinge on top and the surface's chordwise ends */
+      for (let i = i0; i < i1; i++) E.push([up[i][kh], up[i + 1][kh]]);
+      for (const i of [i0, i1]) for (let k = kh; k < K; k++) E.push([mu[i][k], mu[i][k + 1]]);
+    }
+    /* the tip closed; outline edges: LE, TE (the moving TE where a surface is), tip */
+    const n = S.length - 1;
+    face([...up[n], ...lo[n].slice(1, K).reverse()], OUT);
+    const teAt = i => (S[i].surf ? mu[i][K] : up[i][K]);
+    for (let i = 0; i < n; i++) E.push([up[i][0], up[i + 1][0]], [teAt(i), teAt(i + 1)]);
+    for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
+    outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]] });
+  }
+  return { V, F, FC, E, hinges, outline };
+}
+
+/* p turned by angle (rad) about the axis a → b (right-handed) */
+export function rotate(p, a, b, angle) {
+  let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const l = Math.hypot(ux, uy, uz); ux /= l; uy /= l; uz /= l;
+  const vx = p[0] - a[0], vy = p[1] - a[1], vz = p[2] - a[2];
+  const c = Math.cos(angle), s = Math.sin(angle), d = (ux * vx + uy * vy + uz * vz) * (1 - c);
+  return [a[0] + vx * c + (uy * vz - uz * vy) * s + ux * d,
+          a[1] + vy * c + (uz * vx - ux * vz) * s + uy * d,
+          a[2] + vz * c + (ux * vy - uy * vx) * s + uz * d];
+}
+
+/* Turn a hinge's vertices in `verts` by angle (rad, + = trailing edge down), from the
+   rest positions `src` (default verts itself); `off` shifts the hinge's indices (the
+   surface's first vertex in a larger mesh). */
+export function deflect(verts, hinge, angle, src = verts, off = 0) {
+  if (!angle) return;
+  for (const i of hinge.idx) verts[i + off] = rotate(src[i + off], hinge.a, hinge.b, angle);
+}

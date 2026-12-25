@@ -1,6 +1,7 @@
 /* OpenSim — display/outside-wb.js
    Wide-body jet geometry (A220/A340/A350/B737/E190). */
 import { buildTube, buildWingSurface, computeFaceNormals } from './outside-shared.js';
+import { buildLiftingSurface } from './lifting-surface.js';
 
 export const _r   = 0.0025;        // fuselage radius
 export const _nr1 = _r * 0.3827;  // nose/tail ring radii (sin π/8, π/4, 3π/8)
@@ -58,7 +59,8 @@ export const _WB_NP = {
 
 /* opts.cabinCuts: cut the cabin windows into the skin (the WebGL view); without it the
    windows are only located (geo.cabinWin) and the canvas draws them as 2D decals —
-   a few hundred faces per side are too many for the canvas renderer. */
+   a few hundred faces per side are too many for the canvas renderer.
+   opts.fineSurfaces: more chord points on the lifting-surface builder's surfaces. */
 export function _buildWB(np, opts = {}) {
   const N = 16, N4 = 4, N2 = 8, N3 = 12;
   const nNose  = np.noseRings.length;  // variable: 5 (default/a220/e190) or 7 (a350)
@@ -360,6 +362,9 @@ export function _buildWB(np, opts = {}) {
      With hstab the root sits on the fuselage side at the root's own height, each
      chord station at its own station's half-width.                              */
   const _hd  = np.hstab;
+  /* the station form (hstab.stations) is built by the lifting-surface builder below;
+     the 24 legacy vertices stay as placeholders so every later index holds */
+  const _hsNew = (_hd?.stations?.length ?? 0) >= 2;
   const _hTr = _hd?.rootThick != null ? _hd.rootThick / 2 : 0.00040;  // root half-thickness
   const _hTt = _hd?.tipThick  != null ? _hd.tipThick  / 2 : 0.00025;  // tip half-thickness
   const _hTE = 0.00005;                           // TE gap
@@ -409,7 +414,7 @@ export function _buildWB(np, opts = {}) {
     [_hsTT, -_hsTY, _hsTZ+_hTE],[_hsTT,-_hsTY,_hsTZ-_hTE],  // b+194/195 L tip TE up/dn
   );
   /* With hstab, the legacy h-stab outline (b+12..19, a wireframe anchor) follows the data */
-  if (_hd) {
+  if (_hd && !_hsNew) {
     const b = tailTip + 1;   // the non-tube base, as b below
     V_[b+12] = [_hsRL,  _hsRY,  _hsRZ];  V_[b+13] = [_hsRT,  _hsTEY, _hsTEZ];
     V_[b+14] = [_hsTL,  _hsTY,  _hsTZ];  V_[b+15] = [_hsTT,  _hsTY,  _hsTZ];
@@ -562,12 +567,14 @@ export function _buildWB(np, opts = {}) {
     [b+160,b+162,b+168,b+166],[b+161,b+167,b+169,b+163],  // main body +Y/-Y
     [b+162,b+164,b+170,b+168],[b+163,b+169,b+171,b+165],  // rudder +Y/-Y
     [b+168,b+169,b+167,b+166],[b+170,b+171,b+169,b+168],  // tip cap fwd+aft
+    ...(_hsNew ? [] : [
     // R h-stab airfoil (b+172..b+183)
     [b+172,b+174,b+180,b+178],[b+173,b+179,b+181,b+175],  // main body up/dn
     [b+174,b+176,b+182,b+180],[b+175,b+181,b+183,b+177],  // elevator up/dn
     // L h-stab airfoil (b+184..b+195)
     [b+184,b+186,b+192,b+190],[b+185,b+191,b+193,b+187],  // main body up/dn
     [b+186,b+188,b+194,b+192],[b+187,b+193,b+195,b+189],  // elevator up/dn
+    ]),
     /* engine tube faces moved to the appended 16-vert nacelle skin (above) */
   );
   /* FC_ order must match F_ push order: engine caps, then non-tube faces */
@@ -575,7 +582,8 @@ export function _buildWB(np, opts = {}) {
     1,1,1,1, 1,1,1,1,                          // LE rounds R+L (8)
     1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,1,1,1, 9,9,9,9,  // R wing (14) + L wing (14) + winglets (4)
     ...(_wlType === 'split' ? [9,9,9,9] : []),                          // split lower feather (4)
-    2,2,2,2,2,2,2,2, 3,3,3,3, 3,3,3,3,     // vstab airfoil (8) + R hstab (4) + L hstab (4)
+    2,2,2,2,2,2,2,2,                       // vstab airfoil (8)
+    ...(_hsNew ? [] : [3,3,3,3, 3,3,3,3]), // R hstab (4) + L hstab (4), legacy
   );   // engine tube/cap colours are pushed by the appended 16-vert nacelle skin
   /* Cockpit window faces — only for ring-sampled aircraft (no cockpitPanels).
      cockpitPanels aircraft are rendered by the post-painter pass; no depth-sorted faces needed. */
@@ -714,6 +722,7 @@ export function _buildWB(np, opts = {}) {
     [b+160,b+166],[b+161,b+167],                              // LE spanwise +Y/-Y
     [b+162,b+168],[b+163,b+169],                     // hinge spanwise
     [b+164,b+170],[b+165,b+171],                     // TE spanwise
+    ...(_hsNew ? [] : [
     // R h-stab airfoil edges (b+172..b+183)
     [b+172,b+173],[b+174,b+175],[b+176,b+177],       // R root thickness
     [b+178,b+179],[b+180,b+181],[b+182,b+183],       // R tip thickness
@@ -726,6 +735,7 @@ export function _buildWB(np, opts = {}) {
     [b+184,b+190],[b+185,b+191],                     // L LE spanwise
     [b+186,b+192],[b+187,b+193],                     // L hinge spanwise
     [b+188,b+194],[b+189,b+195],                     // L TE spanwise
+    ]),
     [_wgRLE,b+100],[_wgRLE+2,b+101],[b+100,b+101],[_wgRLE,_wgRLE+2],   // R winglet (LE, TE, tip chord, root chord)
     [_wgRLE+1,b+102],[_wgRLE+3,b+103],[b+102,b+103],[_wgRLE+1,_wgRLE+3], // L winglet
     ...(_wlType === 'split' ? [
@@ -958,6 +968,24 @@ export function _buildWB(np, opts = {}) {
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
   }
 
+  /* The stabiliser in the station form: the lifting-surface builder, the root seated on
+     the measured fuselage; its control surfaces (the elevator) turn about their hinges
+     (geo.anim.surfaces, deflect() in display/lifting-surface.js). The legacy outline
+     anchors b+12..19 follow its root and tip. */
+  const surfaces = [];
+  if (_hsNew) {
+    const ls = buildLiftingSurface(_hd, { fine: !!opts.fineSurfaces, col: 3, seat: _tailData ? _fusHalfW : null });
+    const o = V_.length;
+    V_.push(...ls.V);
+    for (let i = 0; i < ls.F.length; i++) { F_.push(ls.F[i].map(v => v + o)); FC_.push(ls.FC[i]); }
+    for (const e of ls.E) E_.push([e[0] + o, e[1] + o]);
+    for (const h of ls.hinges) surfaces.push({ ...h, idx: h.idx.map(v => v + o) });
+    for (const ol of ls.outline) {
+      const k = ol.side > 0 ? 12 : 16;
+      V_[b+k] = ol.rootLE.slice(); V_[b+k+1] = ol.rootTE.slice(); V_[b+k+2] = ol.tipLE.slice(); V_[b+k+3] = ol.tipTE.slice();
+    }
+  }
+
   /* Windows as faces of the skin: the lofted nose's cockpit panes and surround
      (nose.profile.windows / .mask) and the cabin windows (geometry.cabinWindows) —
      every tube cell they touch is cut into pieces, glass and surround coloured. */
@@ -984,7 +1012,7 @@ export function _buildWB(np, opts = {}) {
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
     ey2: np.ey2, er: np.er, erc: np.erc, pz: np.pz, exOff, eLen, efr,
     eApos: eA, eBpos: eB, eCpos: eC, eDpos: eD, eEpos: eE, coreNozzle: np.coreNozzle,
-    anim: { r_rt, r_hs, r_ail, r_sp_rt, r_sp_hs } };
+    anim: { r_rt, r_hs, r_ail, r_sp_rt, r_sp_hs, surfaces } };
 }
 
 /* Convert full aircraft JSON to the np-form _buildWB expects.
