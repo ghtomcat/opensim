@@ -56,7 +56,10 @@ export const _WB_NP = {
   },
 };
 
-export function _buildWB(np) {
+/* opts.cabinCuts: cut the cabin windows into the skin (the WebGL view); without it the
+   windows are only located (geo.cabinWin) and the canvas draws them as 2D decals —
+   a few hundred faces per side are too many for the canvas renderer. */
+export function _buildWB(np, opts = {}) {
   const N = 16, N4 = 4, N2 = 8, N3 = 12;
   const nNose  = np.noseRings.length;  // variable: 5 (default/a220/e190) or 7 (a350)
   /* Per-aircraft overrides fall back to module globals so existing profiles are unchanged */
@@ -955,15 +958,19 @@ export function _buildWB(np) {
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
   }
 
-  /* The lofted nose's windows and surround as faces of the skin (nose.profile.windows /
-     .mask): every nose cell they touch is cut into pieces, glass and surround coloured. */
-  if (np.profileWindows?.length || np.profileMask?.length)
-    _cutNoseRegions(V_, F_, FC_, rb, N, nNose, np.noseRings.map(g => g.vF), [
+  /* Windows as faces of the skin: the lofted nose's cockpit panes and surround
+     (nose.profile.windows / .mask) and the cabin windows (geometry.cabinWindows) —
+     every tube cell they touch is cut into pieces, glass and surround coloured. */
+  const _cabin = opts.cabinCuts && np.cabinWindows?.at?.length ? _cabinWindowRegions(np.cabinWindows, _allRings) : [];
+  const cabinWin = np.cabinWindows?.at?.length ? _cabinWindowSpots(np.cabinWindows, _allRings) : null;
+  if (np.profileWindows?.length || np.profileMask?.length || _cabin.length)
+    _cutSkinRegions(V_, F_, FC_, rb, N, _allRings.map(g => g.vF), [
       ...(np.profileWindows ?? []).map(poly => ({ poly, col: 8 })),   // glass first: it wins
+      ..._cabin.map(poly => ({ poly, col: 8 })),
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, ey: np.ey, ez, wing: np.wing, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, ey: np.ey, ez, wing: np.wing, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
@@ -1000,6 +1007,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     winSiOuter:    _prof ? undefined : nose.winSiOuter ?? baseNp.winSiOuter,
     profileWindows: _prof?.windows,
     profileMask:   _prof?.mask,
+    cabinWindows:  jGeo.cabinWindows ?? null,
     cockpitPanels: _prof?.windows ? undefined : nose.cockpitPanels ?? baseNp.cockpitPanels,
     cockpitPanelR: nose.cockpitPanelR ?? baseNp.cockpitPanelR,
     cockpitMask:   _prof?.windows ? null : nose.cockpitMask ?? baseNp.cockpitMask ?? null,
@@ -1115,7 +1123,40 @@ function _splitByTri(S, T) {
   }
   return { inside: rest.length >= 3 && Math.abs(_area2(rest)) > 1e-22 ? rest : null, outside };
 }
-function _cutNoseRegions(V_, F_, FC_, rb, N, nNose, ringVF, regions) {
+/* geometry.cabinWindows → one polygon in (vF, t) per window, right side. The data:
+   `z` the windows' centre height above the fuselage axis, `outline` the shared shape
+   as corners [fore, up] along the skin from the centre, `at` each window's vF — all NM.
+   At each window the section is the tube's (rings linear between stations, as the
+   cells are): its upper half-ellipse gives the centre's angle and the arc length per
+   degree there, so the outline keeps its size on the skin wherever the fuselage narrows. */
+function _cabinSection(cw, rings, x) {
+  let i = 0; while (i < rings.length - 2 && rings[i + 1].vF > x) i++;
+  const a = rings[i], b = rings[i + 1], f = Math.max(0, Math.min(1, (a.vF - x) / (a.vF - b.vF)));
+  const g = (R, k) => k === 'ry' ? (R.r ?? R.ry) : k === 'rzTop' ? (R.rzTop ?? R.r ?? R.rz) : (R.cz ?? 0);
+  const [ry, rzTop, cz] = ['ry', 'rzTop', 'cz'].map(k => g(a, k) + f * (g(b, k) - g(a, k)));
+  const th = Math.acos(Math.max(-1, Math.min(1, (cw.z - cz) / rzTop)));
+  return { ry, rzTop, cz, th, perRad: Math.hypot(ry * Math.cos(th), rzTop * Math.sin(th)) };   // arc length per radian
+}
+function _cabinWindowRegions(cw, rings) {
+  return cw.at.map(x => {
+    const { th, perRad } = _cabinSection(cw, rings, x);
+    return cw.outline.map(([fore, up]) => [x + fore, (th - up / perRad) * 180 / Math.PI]);
+  });
+}
+/* Where each window sits on the skin, for a renderer that draws them as decals: the
+   centre {x, y, z} (right side) and the half-length / half-height of the outline's box,
+   the height as it stands on the slanting side (arc × sin of the angle from the top). */
+function _cabinWindowSpots(cw, rings) {
+  const fo = cw.outline.map(p => p[0]), up = cw.outline.map(p => p[1]);
+  const hw = (Math.max(...fo) - Math.min(...fo)) / 2, hArc = (Math.max(...up) - Math.min(...up)) / 2;
+  const upMid = (Math.max(...up) + Math.min(...up)) / 2;
+  return cw.at.map(x => {
+    const { ry, th, perRad } = _cabinSection(cw, rings, x);
+    const t = th - upMid / perRad;
+    return { x, y: ry * Math.sin(t), z: cw.z + upMid * Math.sin(th), hw, hh: hArc * Math.sin(th) };
+  });
+}
+function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {
   const dT = 360 / N;
   const sides = [], vid = new Map();   // a (vF, t) point's vertex, shared by its pieces
   for (const { poly, col } of regions) {
@@ -1124,7 +1165,7 @@ function _cutNoseRegions(V_, F_, FC_, rb, N, nNose, ringVF, regions) {
       for (const T of _convexParts(P)) sides.push({ T, col });
     }
   }
-  for (let ri = 0; ri < nNose - 1; ri++) {
+  for (let ri = 0; ri < ringVF.length - 1; ri++) {
     const x0 = ringVF[ri], x1 = ringVF[ri + 1];
     for (let si = 0; si < N; si++) {
       const t0 = si * dT, t1 = t0 + dT;

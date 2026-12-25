@@ -991,7 +991,15 @@ export function drawPassengerWindows(rc) {
        draw the covered ones, reproducing the real frame-for-door substitution. */
     const _winDoorClear = _wbR * 0.190 + hw;
     const _winUnderDoor = wx => _doorXsW?.some(dx => Math.abs(wx - dx) < _winDoorClear);
-    for (let i = 0; i < nW; i++) {
+    /* Measured cabin windows (geometry.cabinWindows): outside-wb.js locates each on
+       the skin (geo.cabinWin) — drawn here at those spots, their measured size. The
+       WebGL view cuts them into the skin instead (_buildWB's cabinCuts). */
+    const _cabW = _wbGeo?.cabinWin;
+    if (_cabW) for (const w of _cabW) {
+      _quad3d(w.x,  w.y, w.z, w.hw, w.hh, wFill, wStroke, true, 0.45);
+      _quad3d(w.x, -w.y, w.z, w.hw, w.hh, wFill, wStroke, true, 0.45);
+    }
+    for (let i = 0; i < nW && !_cabW; i++) {
       if (_winUnderDoor(winXs[i])) continue;
       _quad3d(winXs[i],  _wbR, wZ, hw, hh, wFill, wStroke, true);
       _quad3d(winXs[i], -_wbR, wZ, hw, hh, wFill, wStroke, true);

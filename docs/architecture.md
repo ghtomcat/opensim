@@ -363,6 +363,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    `cockpitPanels` / `cockpitMask` (the overlay pass) are dropped.
    `scripts/glb-nose-profile.mjs` measures the profile and the panes from a DWG-derived
    GLB, ending where the tail rings take over.
+   `geometry.cabinWindows` cuts the cabin windows into the fuselage skin the same way:
+   `z` their centre height above the axis, `outline` the one shape all share (corners
+   [fore, up] along the skin from the centre), `at` each window's vF — all NM. At each
+   window the builder takes the tube's section there, so a window keeps its size where
+   the fuselage narrows. The cut is the WebGL view's (`_buildWB(np, { cabinCuts: true })`):
+   the canvas renderer keeps 2D decals, drawn at the spots the builder locates
+   (`geo.cabinWin`: centre, half-length, half-height). `scripts/glb-cabin-windows.mjs`
+   measures them from the GLB's window glass.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load
