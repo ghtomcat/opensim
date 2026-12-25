@@ -11,6 +11,7 @@ import { renderTerrain } from './terrain.js?v=2';
 import { getMapReservedRight } from './map.js';
 
 import { computeFaceNormals, _buildRocket, animHinge } from './outside-shared.js';
+import { deflect } from './lifting-surface.js';
 import { _buildPP, _acPropFromJson } from './outside-pp.js';
 import {
   _r, _WB_WING_DEFAULT, _WB_NP, _buildWB, _acGeoFromJson, _wbCache, _GV, _LIGHTS_wb
@@ -136,6 +137,21 @@ const _CTRL_ANIM = {
 
 /* Flap/aileron/elevator/rudder commands for the C172/warbird family, derived
    from autopilot/control targets in S. (WB airliners use a different model.) */
+/* The airliners' elevator command (−1…+1, + = nose up) from the pitch acceleration:
+   S.pitchRate differenced over S.time (only when the sim has stepped), low-passed */
+let _elevQ = null, _elevT = 0, _elevCmd = 0;
+function _elevFromPitchAccel() {
+  const q = S.pitchRate ?? 0, t = S.time ?? 0;
+  if (_elevQ === null || t < _elevT || t - _elevT > 1) { _elevQ = q; _elevT = t; _elevCmd = 0; return 0; }
+  const dt = t - _elevT;
+  if (dt > 0) {
+    const target = Math.max(-1, Math.min(1, (q - _elevQ) / dt / 6));
+    _elevCmd += (target - _elevCmd) * Math.min(1, dt / 0.25);
+    _elevQ = q; _elevT = t;
+  }
+  return _elevCmd;
+}
+
 function _warbirdCtrlCmd(maxBank) {
   const clamp    = (x) => Math.max(-1, Math.min(1, x));
   const flapCfg  = S.flaps ?? 0;
@@ -866,9 +882,18 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
     const rollErr  = (S.rollT ?? 0) - (S.roll ?? 0);
     const bankCmd  = Math.max(-1, Math.min(1, (S.roll ?? 0) / 30));  // ±1 at ±30° bank
     const ailCmd   = Math.max(-1, Math.min(1, rollErr / 20 + bankCmd * 0.3 + hdgDelta / 40));
-    if (flap > 0 || Math.abs(ailCmd) > 0.02 || sb === 2) {
+    /* Elevator (the lifting-surface builder's hinged surfaces, geo.anim.surfaces). The
+       airliner trims with its stabiliser, so the elevator stands near neutral in steady
+       flight and moves while the pitch changes: driven by the pitch acceleration (the
+       pitch rate's change over sim time, smoothed), full ±20° at 6°/s² — the same under
+       the autopilot and by hand. */
+    const _wbSurf  = _wbGeo.anim.surfaces ?? [];
+    const elevCmd  = _wbSurf.length ? _elevFromPitchAccel() : 0;
+    if (flap > 0 || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02) {
       verts = _wbGeo.V_.map(v => v.slice());
       const _bL = _wbGeo.b, _wbV = _wbGeo.V_;
+      for (const h of _wbSurf)
+        if (h.name === 'elevator') deflect(verts, h, -elevCmd * 20 * DEG, _wbV);   // nose up → trailing edge up
       if (flap > 0) {
         const fa = flap * 15 * DEG;
         const { r_rt, r_hs } = _wbGeo.anim;
