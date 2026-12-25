@@ -257,6 +257,12 @@
       255
     ]
   },
+  "pylon": {
+    "source": "measured from the DWG-derived GLB (docs/mockups/a350-900.glb) by scripts/glb-engine.mjs: metres in the engine's frame, x aft of the lip (22.00 m from the nose), z above the engine's axis; top and bottom from the flat faces, half-width the upper envelope",
+    "top": [[1.3, 1.919], [1.45, 2.041], [1.7, 2.134], [2.7, 2.336], [3.7, 2.44], [5.6, 2.502], [6.9, 2.504], [9.5, 2.44], [11, 2.286], [11.45, 2.213], [11.65, 2.13]],
+    "bottom": [[1.3, 1.918], [1.45, 1.763], [1.6, 1.721], [3.75, 1.401], [4.2, 1.288], [6.35, 0.583], [6.6, 0.531], [7.05, 0.514], [7.95, 0.583], [8.65, 0.705], [10.45, 1.654], [11.55, 1.945], [11.65, 2.112]],
+    "halfWidth": [[1.3, 0.241], [1.4, 0.328], [1.5, 0.34], [11.5, 0.34], [11.65, 0.241]]
+  },
   "displays": [
     {
       "id": "pfd",
