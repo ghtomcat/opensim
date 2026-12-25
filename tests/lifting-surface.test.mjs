@@ -152,3 +152,30 @@ test('the wide-body build: the A350 wing from the builder, seated, winglet colou
   /* the legacy fields the readers still use, from the stations */
   near(g.wing.span, wg.stations.filter(s => !s.cant).at(-1).y, 1e-12, 'legacy span = the last upright station');
 });
+
+/* ── The ailerons: neighbours on one hinge, each turning on its own ── */
+test('the A350 ailerons: two neighbours, one hinge line, meeting at one point', () => {
+  const [ai, ao] = wg.surfaces;
+  assert.deepEqual(wg.surfaces.map(s => s.kind), ['aileron', 'aileron']);
+  assert.equal(ai.to, ao.from, 'they share their cut');
+  assert.equal(ai.hinge[1], ao.hinge[0], 'one hinge point there');
+  assert.ok(ai.hinge.concat(ao.hinge).every(f => f > 0.7 && f < 0.8), 'hinge at 70–80 % chord');
+});
+
+test('neighbouring surfaces each turn on their own; rolling right lifts the right aileron', () => {
+  const m = buildLiftingSurface(wg);
+  const H = m.hinges.filter(h => h.kind === 'aileron');
+  assert.deepEqual(H.map(h => [h.name, h.side]), [['aileron-in', 1], ['aileron-out', 1], ['aileron-in', -1], ['aileron-out', -1]]);
+  const [inR, outR] = H;
+  assert.ok(!inR.idx.some(i => outR.idx.includes(i)), 'no shared moving vertices');
+  const V = m.V.map(v => v.slice());
+  deflect(V, inR, 10 * DEG, m.V);
+  assert.ok(outR.idx.every(i => V[i].every((c, n) => c === m.V[i][n])), 'the outer stays when the inner turns');
+  /* the canvas: −side × roll command × max — rolling right (+), the right (+y) TE up */
+  for (const h of H) {
+    const W = m.V.map(v => v.slice());
+    deflect(W, h, -h.side * 25 * DEG, m.V);
+    const te = h.idx.reduce((a, i) => (m.V[i][0] < m.V[a][0] ? i : a));
+    assert.ok(h.side > 0 ? W[te][2] > m.V[te][2] : W[te][2] < m.V[te][2], `${h.name} ${h.side > 0 ? 'right up' : 'left down'}`);
+  }
+});

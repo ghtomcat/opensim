@@ -372,8 +372,13 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    chord line's height (the dihedral, station by station), `cant` the section's tilt
    about its chord line in degrees (+ tip up; the winglet's rows, 0 when left out).
    The A350's is measured (`glb-surface.mjs --wing`, the section rings in the file's
-   order, so the winglet's turned sections and not the fairing pods); no control
-   surfaces yet. The legacy wing's vertices stay as placeholders (their faces and
+   order, so the winglet's turned sections and not the fairing pods). Its `surfaces`
+   carry a `kind`: the ailerons (two, from the panel lines — the chordwise cuts that
+   run to the trailing edge, one hinge fitted through both, so the neighbours share a
+   station and each turns on its own) follow the roll rate, full travel
+   (`handling.aileronMaxDeg`, 25°) at the aircraft's full rate (`handling.rollRate`):
+   in a steady bank they stand near neutral. Flaps, spoilers and slats come in their
+   own steps. The legacy wing's vertices stay as placeholders (their faces and
    edges are not drawn); the livery's winglet anchors move onto the winglet. Pylons,
    flap-track fairings, gear side-stays and wingtip lights read the measured planform
    through `display/wing-planform.js` (`wingPlanform(wing)`: `at(y)`, the underside
