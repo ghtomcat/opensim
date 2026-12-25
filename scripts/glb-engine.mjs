@@ -11,6 +11,10 @@
      core    the core cowl, from where it shows inside the duct to the core nozzle's lip
      plug    the plug, from inside the core nozzle to its tip
 
+   And the pylon (the airframe's — the aircraft's top-level `pylon`), in the same frame,
+   z above the engine's axis: its top and bottom lines from the flat faces (up / down), its
+   half-width; the builder lofts it per engine (display/outside-wb.js).
+
    The shape belongs to the engine model (a catalogue entry later, engines/<model>.json);
    the aircraft gives its position (geometry.engineX/Y/Z), printed here to check.
 
@@ -129,3 +133,47 @@ if (acPath) {
     console.log(`  ${acPath}: engineX ${((tipX - g.engineX) * NM).toFixed(2)} m from the nose (GLB lip ${(zNose - zLip).toFixed(2)}), engineY ${(g.engineY * NM).toFixed(2)} m (GLB ${Math.abs(ax).toFixed(2)})`);
 }
 console.log(JSON.stringify(nacelle));
+
+/* ── the pylon: its triangles by facing — up (the top line), down (the bottom line), any (the width) ── */
+const PT = readGlbTriangles(glbPath, `pylon_${SIDE}`);
+if (PT.length) {
+  const top = new Map(), bot = new Map(), hw = new Map();
+  for (const t of PT) {
+    const u = [t[3] - t[0], t[4] - t[1], t[5] - t[2]], v = [t[6] - t[0], t[7] - t[1], t[8] - t[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], ny = n[1] / (Math.hypot(...n) || 1);
+    for (const k of [0, 3, 6]) {
+      const x = Math.round((zLip - t[k + 2]) * 20) / 20, z = t[k + 1] - ay, w = Math.abs(t[k] - ax);
+      if (ny > 0.9) top.set(x, Math.max(top.get(x) ?? -1e9, z));
+      if (ny < -0.9) bot.set(x, Math.min(bot.get(x) ?? 1e9, z));
+      hw.set(x, Math.max(hw.get(x) ?? 0, w));
+    }
+  }
+  const ln = M => [...M].sort((a, b) => a[0] - b[0]);
+  /* the upper envelope: drop the points more than 1 cm under their neighbours' chord (stations
+     that caught only a corner's vertices), the ends kept */
+  const upper = L => {
+    const o = [...L];
+    for (let changed = true; changed;) {
+      changed = false;
+      for (let i = 1; i < o.length - 1; i++) {
+        const [xa, ra] = o[i - 1], [xb, rb] = o[i + 1], [x, r] = o[i];
+        if (r < ra + (x - xa) / (xb - xa) * (rb - ra) - 0.01) { o.splice(i, 1); changed = true; break; }
+      }
+    }
+    return o;
+  };
+  const T = ln(top), B = ln(bot), H = ln(hw);
+  /* both lines run tip to tail: the tips are where the pylon begins and ends */
+  const x0 = H[0][0], x1 = H.at(-1)[0];
+  const ends = (L, side) => { const o = L.filter(p => p[0] > x0 && p[0] < x1); return [[x0, side(0)], ...o, [x1, side(1)]]; };
+  const zTip = (i) => { const pts = PT.flatMap(t => [0, 3, 6].map(k => [zLip - t[k + 2], t[k + 1] - ay])).filter(p => Math.abs(p[0] - (i ? x1 : x0)) < 0.051); return pts.map(p => p[1]); };
+  const tip = [zTip(0), zTip(1)];
+  const pylon = {
+    top: r3(simplify(despike(ends(T, i => Math.max(...tip[i]))))),
+    bottom: r3(simplify(despike(ends(B, i => Math.min(...tip[i]))))),
+    halfWidth: r3(simplify(upper(H))),
+  };
+  console.log(`pylon_${SIDE}: x ${x0.toFixed(2)} → ${x1.toFixed(2)} aft of the lip (${fromNose(x0).trim()} → ${fromNose(x1).trim()}), widest half-width ${Math.max(...H.map(p => p[1])).toFixed(3)}`);
+  for (const [k, L] of Object.entries(pylon)) console.log(`  ${k.padEnd(9)} ${L.length} points: ${L.map(([x, r]) => `${x.toFixed(2)}/${r.toFixed(2)}`).join(' ')}`);
+  console.log(JSON.stringify(pylon));
+}
