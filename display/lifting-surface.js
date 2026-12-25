@@ -5,7 +5,9 @@
 
    spec (NM, body frame: x forward, y right, z up)
      stations  [{ y, le, te, z, t }]  root → tip: span position, leading and trailing
-               edge x, the chord line's height, the section's thickness
+               edge x, the chord line's height, the section's thickness. A vertical
+               surface (opts.vertical, the fin): [{ z, le, te, y, t }] — the span up z,
+               the chord line off the centreline by y (default 0)
      surfaces  [{ name, from, to, hinge: [f0, f1] }]  a control surface over the span
                from → to; its hinge a straight line through the chord fractions f0 at
                `from` and f1 at `to` (beyond the stations, of the end station's chord)
@@ -17,16 +19,19 @@
    between two stations is quads. Stations are added at the surfaces' ends.
 
    opts
-     mirror  build the left side too (y → −y)                         default true
+     vertical  a fin: span along z, thickness along y, one side      default false
+     mirror  build the left side too (y → −y; not for a vertical one) default true
      fine    more chord points (the WebGL view)                       default false
-     seat    (x, z) → the body's half-width there: the root station is slid along the
-             surface (each chord point's line from the next station) onto the body
+     seat    the body under the root: (x, z) → its half-width (a horizontal surface),
+             (x, y) → its top (a vertical one). The root station is slid along the
+             surface (each chord point's line from the next station) onto it
      col     colour slot of the surface                               default 3
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
-   points; hinges [{ name, side, a, b, idx }]: the axis a → b
-   (a positive turn about it moves the trailing edge down) and the vertices that turn.
-   Turn them with deflect().                                                          */
+   points; hinges [{ name, side, a, b, idx, rim }]: the axis a → b (a positive turn
+   about it moves the trailing edge down — a fin's to the left, −y), the vertices that
+   turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
+   tip TE, tip hinge; up = +z, a fin's +y). Turn them with deflect().                 */
 
 /* the NACA 00xx half-thickness at chord fraction c for a section t thick, closed TE */
 const halfT = (c, t) => 5 * t * (0.2969 * Math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
@@ -38,10 +43,14 @@ const CHORD = {
 };
 
 export function buildLiftingSurface(spec, opts = {}) {
-  const { mirror = true, fine = false, seat = null, col = 3 } = opts;
+  const { vertical = false, fine = false, seat = null, col = 3 } = opts;
+  const mirror = !vertical && (opts.mirror ?? true);
   const ch = fine ? CHORD.fine : CHORD.coarse;
-  const st0 = spec.stations;
-  if (!st0?.length || st0.length < 2) return null;
+  if (!spec.stations?.length || spec.stations.length < 2) return null;
+  /* in here every surface is horizontal-shaped: y the span, z the chord line's offset —
+     a fin's stations are read across (z up the span, y off the centreline) */
+  const st0 = vertical ? spec.stations.map(s => ({ y: s.z, le: s.le, te: s.te, z: s.y ?? 0, t: s.t })) : spec.stations;
+  const SI = vertical ? 2 : 1, TI = vertical ? 1 : 2;   // the span and thickness axes of a vertex
   const yR = st0[0].y, yT = st0[st0.length - 1].y;
 
   /* the planform at span y, linear between stations, the end station's beyond them */
@@ -98,8 +107,8 @@ export function buildLiftingSurface(spec, opts = {}) {
   for (const sg of mirror ? [1, -1] : [1]) {
     /* the section points of station p at chord index k: upper (+1) / lower (−1) */
     const pt = (p, k, ud) => {
-      const c = p.c[k], x = p.le - c * (p.le - p.te);
-      return [x, sg * p.y, p.z + ud * halfT(c, p.t)];
+      const c = p.c[k], x = p.le - c * (p.le - p.te), th = p.z + ud * halfT(c, p.t);
+      return vertical ? [x, th, p.y] : [x, sg * p.y, th];
     };
     const up = [], lo = [];              // fixed vertices [station][k]
     const mu = [], ml = [];              // moving vertices [station][k], k ≥ kh
@@ -121,14 +130,14 @@ export function buildLiftingSurface(spec, opts = {}) {
     /* the root onto the body: each root vertex slid along its line to the next station's */
     if (seat) {
       const slide = (i0, i1) => {
-        const P = V[i0], Q = V[i1], dy = Q[1] - P[1];
+        const P = V[i0], Q = V[i1], dy = Q[SI] - P[SI];
         if (Math.abs(dy) < 1e-12) return;
         let f = 0;
         for (let n = 0; n < 4; n++) {
-          const x = P[0] + f * (Q[0] - P[0]), z = P[2] + f * (Q[2] - P[2]);
-          f = (sg * seat(x, z) - P[1]) / dy;
+          const x = P[0] + f * (Q[0] - P[0]), th = P[TI] + f * (Q[TI] - P[TI]);
+          f = (sg * seat(x, th) - P[SI]) / dy;
         }
-        V[i0] = [P[0] + f * (Q[0] - P[0]), P[1] + f * dy, P[2] + f * (Q[2] - P[2])];
+        V[i0] = P.map((v, n) => v + f * (Q[n] - v));
       };
       const done = new Set();
       for (let k = 0; k <= K; k++) for (const [A, B] of [[up, up], [lo, lo]]) {
@@ -140,7 +149,8 @@ export function buildLiftingSurface(spec, opts = {}) {
     }
 
     /* the skin, strip by strip */
-    const UP = [0, 0, 1], DN = [0, 0, -1], AFT = [-1, 0, 0], FWD = [1, 0, 0], OUT = [0, sg, 0], IN = [0, -sg, 0];
+    const ax = (i, v) => [0, 1, 2].map(n => (n === i ? v : 0));
+    const UP = ax(TI, 1), DN = ax(TI, -1), AFT = [-1, 0, 0], FWD = [1, 0, 0], OUT = ax(SI, sg), IN = ax(SI, -sg);
     for (let i = 0; i < S.length - 1; i++) {
       const s = S[i].surf && S[i].surf === S[i + 1].surf ? S[i].surf : null;
       const kEnd = s ? kh : K;
@@ -171,11 +181,18 @@ export function buildLiftingSurface(spec, opts = {}) {
       const idx = [];
       for (let i = i0; i <= i1; i++) for (let k = kh; k <= K; k++) { idx.push(mu[i][k]); if (k < K) idx.push(ml[i][k]); }
       const te = V[mu[(i0 + i1) >> 1][K]];
-      if (rotate(te, a, b, 0.1)[2] > te[2]) [a, b] = [b, a];
-      hinges.push({ name: s.name, side: sg, a, b, idx });
-      /* panel lines: the hinge on top and the surface's chordwise ends */
-      for (let i = i0; i < i1; i++) E.push([up[i][kh], up[i + 1][kh]]);
-      for (const i of [i0, i1]) for (let k = kh; k < K; k++) E.push([mu[i][k], mu[i][k + 1]]);
+      if (rotate(te, a, b, 0.1)[TI] > te[TI]) [a, b] = [b, a];
+      const rim = { up: [mu[i0][kh], mu[i0][K], mu[i1][K], mu[i1][kh]], lo: [ml[i0][kh], ml[i0][K], ml[i1][K], ml[i1][kh]] };
+      hinges.push({ name: s.name, side: sg, a, b, idx, rim });
+      /* panel lines: the hinge on top (a fin: on both faces) and the surface's chordwise ends */
+      for (let i = i0; i < i1; i++) {
+        E.push([up[i][kh], up[i + 1][kh]]);
+        if (vertical) E.push([lo[i][kh], lo[i + 1][kh]]);
+      }
+      for (const i of [i0, i1]) for (let k = kh; k < K; k++) {
+        E.push([mu[i][k], mu[i][k + 1]]);
+        if (vertical) E.push([ml[i][k], k + 1 === K ? mu[i][K] : ml[i][k + 1]]);
+      }
     }
     /* the tip closed; outline edges: LE, TE (the moving TE where a surface is), tip */
     const n = S.length - 1;
