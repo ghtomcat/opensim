@@ -814,6 +814,11 @@ export function _buildWB(np, opts = {}) {
       if (E_[i].some(v => _wlV.has(v))) E_.splice(i, 1);
   }
 
+  /* Face ranges by part, from here on (nothing after splices faces out): geo.parts
+     [{ name, from }] — a face's part is the last mark at or before it; faces ahead of the
+     first mark (the tube, the legacy faces) go by their colour. For display/sort-check.js. */
+  const parts = [], _part = name => parts.push({ name, from: F_.length });
+  _part('core nozzle');
   /* Core nozzle (data-driven stepped exhaust, e.g. GE90) — a concentric octagonal
      lofted tube behind the fan cowl, from np.coreNozzle = [[xOffsetFromIntake, radius]].
      Both engines; dark engine-interior colour (10). Appended (own vertex indices). */
@@ -840,6 +845,7 @@ export function _buildWB(np, opts = {}) {
     }
   }
 
+  _part('spinner');
   /* Fan spinner — a forward-pointing cone at each engine intake (3-D, so it shows
      from the side where the 2-D fan face goes edge-on). Dark, sized off the fan. A nacelle
      profile lathes its own. */
@@ -859,6 +865,7 @@ export function _buildWB(np, opts = {}) {
     }
   }
 
+  _part('belly fairing');
   /* Belly fairing (wing-to-body fairing) — its OWN structure built onto the lower
      fuselage (see DWG head-on cross-section): a wider, flatter-bottomed lobe that
      flares past the fuselage circle on both sides and drops below the belly, with
@@ -909,6 +916,7 @@ export function _buildWB(np, opts = {}) {
       }
   }
 
+  _part('nacelle');
   /* ── High-resolution (16-vert) nacelle skin (appended last, after the belly fairing,
      so it doesn't disturb any other vertex indices) ────────────────────────────────
      The 8-vert engine rings (b+20..99) stay as anchors for the 2-D fan-face math and
@@ -981,6 +989,7 @@ export function _buildWB(np, opts = {}) {
        top, bottom and half-width lines (metres, x aft of the lip, z above the engine's axis) — a box
        section, its corners chamfered in the fine build; both ends capped */
     const _py = np.pylon;
+    _part('pylon');
     for (const _ec of _py ? _engCfg : []) {
       const { yc, ys, xs: _xs } = _ec, zc = _ec.ez, x0 = _xs[0], M = 1 / 1852;
       const xsP = [...new Set([..._py.top, ..._py.bottom, ..._py.halfWidth].map(p => p[0]))].sort((a, b) => a - b);
@@ -1005,6 +1014,7 @@ export function _buildWB(np, opts = {}) {
       F_.push(cap(rings[0], ys > 0, NP)); FC_.push(0);
       F_.push(cap(rings.at(-1), ys < 0, NP)); FC_.push(0);
     }
+    _part('nacelle');
     for (const _ec of _nac ? [] : _engCfg) {
       const { yc, ys, xs: _xs } = _ec, _ecz = _ec.ez;
       const rbHi = [];
@@ -1042,6 +1052,7 @@ export function _buildWB(np, opts = {}) {
     }
   }
 
+  _part('dorsal fillet');
   /* ── Dorsal fin fairing — the prominent triangular blend that extends the fin LE
      forward down onto the fuselage spine (data-driven via np.dorsalFillet + np.vstab):
      A = fillet LE on the spine, B = structural fin root LE on the spine, C = apex where
@@ -1058,6 +1069,7 @@ export function _buildWB(np, opts = {}) {
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
   }
 
+  _part('tail');
   /* The stabiliser and the fin in the station form: the lifting-surface builder, the
      roots seated on the measured fuselage; their control surfaces (elevator, rudder)
      turn about their hinges (geo.anim.surfaces, deflect() in display/lifting-surface.js).
@@ -1099,6 +1111,7 @@ export function _buildWB(np, opts = {}) {
     if (ru) rudderRim = [ru.rim.up, [ru.rim.lo[0], ru.rim.lo[3], ru.rim.lo[2], ru.rim.lo[1]]];
   }
 
+  _part('wing');
   /* The wing in the station form: the lifting-surface builder, the root seated on the
      measured fuselage; faces in the wing colour (1: the wing-root occlusion and the wing
      view go by it), the winglet — outboard of the last upright station — in the
@@ -1124,6 +1137,7 @@ export function _buildWB(np, opts = {}) {
     }
   }
 
+  _part('skin cuts');
   /* Windows as faces of the skin: the lofted nose's cockpit panes and surround
      (nose.profile.windows / .mask) and the cabin windows (geometry.cabinWindows) —
      every tube cell they touch is cut into pieces, glass and surround coloured. */
@@ -1144,7 +1158,7 @@ export function _buildWB(np, opts = {}) {
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, ey: np.ey, ez, wing: w, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, ey: np.ey, ez, wing: w, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,

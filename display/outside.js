@@ -43,6 +43,7 @@ import {
 } from './outside-space.js';
 import { _ssRocketCache_mut, _drawCSMOrbitDetail, _drawOrbitalClouds } from './outside-rocket.js';
 import { drawLandingGear } from './outside-gear-draw.js';
+import { paintMask } from './sort-check.js';
 import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
          drawF9Nozzles, drawBoosterEdges, drawLaunchPads } from './outside-rocket-draw.js';
 import { advanceFanAngle, drawEnginePylons, drawFlapTrackFairings, drawCowlIntake,
@@ -263,6 +264,12 @@ export function initOutside() {
 export function setOutsideCamMode(m) { _camMode = m; }
 export function outsideInvalidate()  { /* redraws every frame */ }
 
+/* The sort check (display/sort-check.js): fn gets the next frame's faces in painter's order
+   ({ faces, w, h, label }); showSortMask(result) keeps a check's wrong pixels painted over
+   the faces until showSortMask(null). Nothing runs while neither is set. */
+let _sortCheckReq = null, _sortMask = null;
+export function requestSortCheck(fn) { _sortCheckReq = fn; }
+
 /* The camera by numbers — what a drag sets, settable and readable, so a view can be named and
    come back the same (the sort check's views, display/sort-check.js). mode: 1 chase, 2 side;
    az, el in degrees (side: az 0 = starboard, + swings toward the nose; el + above, − below);
@@ -278,6 +285,9 @@ export function setOutsideView({ mode, az, el, zoom, panX } = {}) {
 export function getOutsideView() {
   return { mode: _camMode, az: _orbitAz, el: _orbitEl, zoom: _orbitZoom, panX: _orbitPanX };
 }
+export function showSortMask(result) { _sortMask = result; }
+const _PART_COL = ['fuselage', 'wing', 'fin', 'stabiliser', 'engine', 'cockpit band', 'radome', 'reverser zone',
+                   'cockpit glass', 'winglet', 'engine interior'];
 
 /* Gear-contact to body-center offset in feet — lifts the terrain camera so gear
    appears to touch the ground rather than sinking into or floating above it.
@@ -1457,7 +1467,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
       }
     }
 
-    return { ps, br, spec, avgD, col, grad, fc: FC_[i] };
+    return { ps, br, spec, avgD, col, grad, fc: FC_[i], fi: i };
   }).filter(Boolean);
 
   /* ── Render context — the shared seam for extracted domain renderers ──
@@ -1565,6 +1575,16 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   /* Painter's algorithm: farthest first */
   const _pfSort0 = performance.now();
   faces.sort((a, b) => b.avgD - a.avgD);
+  if (_sortCheckReq) {
+    const fn = _sortCheckReq, parts = _wbGeo?.parts ?? [];
+    _sortCheckReq = null;
+    const label = f => {
+      if (f.fi == null) return 'overlay';   // a draw pass's face (gear, a drawn pylon, pods …)
+      let n = null; for (const p of parts) if (p.from <= f.fi) n = p.name;
+      return n ?? _PART_COL[f.fc] ?? `colour ${f.fc}`;
+    };
+    fn({ faces: faces.filter(f => !f.draw), w: ctx.canvas.width, h: ctx.canvas.height, label });
+  }
   const _pfFill0 = performance.now();
 
   /* ── Golden-hour skin sheen ──────────────────────────────────────────────────
@@ -1631,6 +1651,8 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
     _prof.faces   = faces.length;
     let d = 0; for (const f of faces) if (f.draw) d++; _prof.drawFaces = d;
   }
+
+  if (_sortMask) paintMask(ctx, _sortMask);   // the sort check's wrong pixels, over the faces
 
   /* (Cockpit bandit mask is now a real depth-sorted face — see the pre-sort block.) */
 
