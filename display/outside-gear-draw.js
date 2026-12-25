@@ -156,12 +156,12 @@ export function pushTire(faces, wc, tR, hubR, tW, project, rotateNormal, litBr, 
 export function pushTirePair(faces, wc, tR, hubR, project, rotateNormal, litBr, axis, lay = {}) {
   const tW = lay.width != null ? lay.width / 2 : tR * 0.40;      // half-width (pushTire's tW)
   const axH = lay.spacing != null ? lay.spacing / 2 : tR * 0.55;
-  /* LOD: tyre segment count from the wheel's projected size — full 14 up close,
-     down to a hexagon when small (the chase/side-cam framing, where a widebody has
-     a dozen+ wheels). Cuts face count + per-frame allocations where it isn't seen. */
+  /* LOD: tyre segment count from the wheel's projected size — 16 up close, down to
+     12 when small (the chase/side-cam framing, where a widebody has a dozen wheels):
+     fewer reads as a polygon, not a tyre. 6 faces per segment. */
   const _pc = project(wc), _pe = project([wc[0], wc[1], wc[2] - tR]);
-  let N = 14;
-  if (_pc && _pe) N = Math.max(6, Math.min(14, Math.round(Math.hypot(_pe.x - _pc.x, _pe.y - _pc.y) / 7)));
+  let N = 16;
+  if (_pc && _pe) N = Math.max(12, Math.min(16, Math.round(Math.hypot(_pe.x - _pc.x, _pe.y - _pc.y) / 7)));
   const [a, u, v] = _tireFrame(axis || [0, 1, 0]);
   const off = (d) => [wc[0]+a[0]*d, wc[1]+a[1]*d, wc[2]+a[2]*d];
   pushTire(faces, off( axH), tR, hubR, tW, project, rotateNormal, litBr, a, N);
