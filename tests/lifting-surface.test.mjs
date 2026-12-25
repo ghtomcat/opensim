@@ -66,7 +66,7 @@ test('the A350: the hinge where the GLB panel line puts it, the surface span mea
 
 test('the wide-body build: the A350 stabiliser from the builder, the elevator in anim.surfaces', () => {
   const g = _buildWB(_acGeoFromJson(a350, _WB_NP.default));
-  assert.equal(g.anim.surfaces.length, 2);
+  assert.equal(g.anim.surfaces.filter(h => h.name === 'elevator').length, 2);
   for (const h of g.anim.surfaces) assert.ok(h.idx.every(i => i < g.V_.length));
   assert.equal(g.F_.length, g.FC_.length);
   /* the root seated on the fuselage: inboard of the first station */
@@ -77,4 +77,38 @@ test('the wide-body build: the A350 stabiliser from the builder, the elevator in
 test('rotate: a quarter turn about z', () => {
   const p = rotate([1, 0, 0], [0, 0, 0], [0, 0, 1], Math.PI / 2);
   near(p[0], 0, 1e-12, 'x'); near(p[1], 1, 1e-12, 'y'); near(p[2], 0, 1e-12, 'z');
+});
+
+const vs = a350.vstab;
+
+test('a vertical surface (the A350 fin): one side, span up z, thickness across y', () => {
+  for (const fine of [false, true]) {
+    const m = buildLiftingSurface(vs, { vertical: true, fine });
+    assert.ok(m.V.every(v => v.every(Number.isFinite)));
+    assert.ok(m.F.every(f => f.every(i => i >= 0 && i < m.V.length)));
+    assert.deepEqual(m.hinges.map(h => h.name), ['rudder']);
+    near(Math.max(...m.V.map(v => v[2])), vs.stations.at(-1).z, 1e-12, 'tip height');
+    near(Math.max(...m.V.map(v => Math.abs(v[1]))) * 2 * NM, Math.max(...vs.stations.map(s => s.t)) * NM, 0.03 * NM * vs.stations[0].t, 'thickest section');
+    assert.ok(Math.abs(m.V.reduce((q, v) => q + v[1], 0)) < 1e-9, 'symmetric about the centreline');
+  }
+});
+
+test('the rudder: + turns the trailing edge left (−y), the hinge where the panel line is', () => {
+  const m = buildLiftingSurface(vs, { vertical: true });
+  const h = m.hinges[0], s = vs.surfaces[0];
+  near(Math.max(h.a[2], h.b[2]), s.to, 1e-12, 'top of the rudder');
+  const V = m.V.map(v => v.slice());
+  deflect(V, h, 20 * DEG, m.V);
+  const te = h.idx.reduce((a, i) => (m.V[i][0] < m.V[a][0] ? i : a));
+  assert.ok(V[te][1] < m.V[te][1], 'TE left');
+  assert.equal(h.rim.up.length, 4); assert.equal(h.rim.lo.length, 4);
+});
+
+test('the wide-body build: the A350 fin from the builder, seated on the fuselage top; the rudder outline', () => {
+  const g = _buildWB(_acGeoFromJson(a350, _WB_NP.default));
+  const ru = g.anim.surfaces.find(h => h.name === 'rudder');
+  assert.ok(ru);
+  assert.ok(Math.min(...ru.idx.map(i => g.V_[i][2])) < vs.stations[0].z + 1e-12, 'root slid onto the body');
+  assert.equal(g.rudderRim.length, 2);
+  assert.ok(g.rudderRim.flat().every(i => ru.idx.includes(i)), 'the outline turns with the rudder');
 });
