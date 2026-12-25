@@ -4,6 +4,7 @@
 import { S } from '../core/state.js';
 import { _r, _ey, _ez, _er, _WB_WING_DEFAULT } from './outside-wb.js';
 import { _m15ir } from './outside-mig15.js';
+import { wingPlanform } from './wing-planform.js';
 
 /* ── Nacelle inlet lip ring — polished metal leading edge at intake face ─────
    Drawn as a thick silver stroke at the outer rim of the fan face projection.
@@ -298,6 +299,8 @@ export function drawEnginePylons(rc) {
       return (_pW.rootLE ?? 0) + ((_pW.tipLE ?? -0.015) - (_pW.rootLE ?? 0)) * ts; };
     const _wingTE = (y) => { const ts = Math.abs(y) / Math.max(_pSpn,1e-9);
       return (_pW.rootTE ?? -0.009) + ((_pW.tipTE ?? -0.019) - (_pW.rootTE ?? -0.009)) * ts; };
+    /* a wing in the station form: the measured planform, the underside along the chord */
+    const _pPl = wingPlanform(_pW);
 
     const _pushTri = (a,b,c,col) => {
       if (!a||!b||!c) return;
@@ -325,12 +328,15 @@ export function drawEnginePylons(rc) {
       const nacR = (x) => x >= e.eB ? _ilerp(x, e.eA, e.er, e.eB, e.efr)
                         : x >= e.eC ? _ilerp(x, e.eB, e.efr, e.eC, e.er) : e.er;
       for (const sgn of [1, -1]) {
-        const yc = sgn * e.ey, wz = _wingLowZ(yc), le = _wingLE(yc), te = _wingTE(yc);
+        const yc = sgn * e.ey;
+        const le = _pPl ? _pPl.at(yc).le : _wingLE(yc), te = _pPl ? _pPl.at(yc).te : _wingTE(yc);
+        const wzX = _pPl ? (x => _pPl.lowerZ(yc, _pPl.chordFrac(yc, x))) : (() => _wingLowZ(yc));
+        const wz = wzX(te);                         // the underside where the pylon meets the TE
         const xFwd = le + 0.75 * (e.eA - le);      // nose: forward 75% of the engine's forward section
         const xAft = te;                            // covers the whole wing chord, out to the TE
         const noseZ = e.ez + nacR(xFwd);
         // top edge: wing underside under the wing (x ≤ LE), tapering down to the nose forward of it
-        const topZ = (x) => x <= le ? wz : _ilerp(x, le, wz, xFwd, noseZ);
+        const topZ = (x) => x <= le ? wzX(x) : _ilerp(x, le, wzX(le), xFwd, noseZ);
         // bottom edge: rides the fan cowl top, drops onto the silver core-nozzle section 1 and rides
         // it, then fairs up to the wing TE aft of section 1. (No core nozzle → cowl saddle + fair-up.)
         const _cn = e.cn;
@@ -371,7 +377,11 @@ export function drawFlapTrackFairings(rc) {
     /* Use the aircraft's actual wing (same source the wing surface is built from)
        so the pods sit on the real trailing edge — _wbGeo doesn't carry .wing, so
        the old _wbGeo.wing silently fell back to the generic default. */
-    const _ftwg  = S.aircraft?.wing ?? _wbGeo.wing ?? _WB_WING_DEFAULT;
+    const _ftwg0 = S.aircraft?.wing ?? _wbGeo.wing ?? _WB_WING_DEFAULT;
+    /* a wing in the station form: the pods' spread from its legacy stand-ins, each
+       pod on the measured planform (chord and underside at its span) */
+    const _ftPl  = wingPlanform(_ftwg0);
+    const _ftwg  = _ftPl ? { ..._ftwg0, ..._ftPl.legacy(_wbGeo.r * 0.7071) } : _ftwg0;
     const _ftSpan = _ftwg.span;
     const _ftFB   = _ftwg.flapBreak ?? 0.72;
     const _ftFH   = _ftwg.flapHinge ?? 0.70;
@@ -398,11 +408,11 @@ export function drawFlapTrackFairings(rc) {
         const fY    = side * (_ftRootY + (_ftBrkY - _ftRootY) * t);
         const yAbs  = Math.abs(fY);
         const ts2   = yAbs / _ftSpan;
-        const fxLE  = _ftwg.rootLE + (_ftwg.tipLE - _ftwg.rootLE) * ts2;
-        const fxTE  = _ftwg.rootTE + (_ftwg.tipTE - _ftwg.rootTE) * ts2;
+        const fxLE  = _ftPl ? _ftPl.at(yAbs).le : _ftwg.rootLE + (_ftwg.tipLE - _ftwg.rootLE) * ts2;
+        const fxTE  = _ftPl ? _ftPl.at(yAbs).te : _ftwg.rootTE + (_ftwg.tipTE - _ftwg.rootTE) * ts2;
         const fChord = fxLE - fxTE;
         const fxH   = fxLE - fChord * _ftFH;          // hinge — never moves
-        const fZtop  = wLowerZ(yAbs);                  // wing lower surface z at this station
+        const fZtop  = _ftPl ? _ftPl.lowerZ(yAbs, _ftFH) : wLowerZ(yAbs);   // wing lower surface z at this station (at the hinge)
         /* Spine runs forward→aft.  TE is at fxH - fChord*(1-_ftFH) = fxH - 0.30·fChord.
            Hinge (fxH) is the aft end of the fixed fairing and the pivot for the movable can. */
         const fxFwdTip = fxH + fChord * 0.22;  // deep into wing structure (22% fwd of hinge)

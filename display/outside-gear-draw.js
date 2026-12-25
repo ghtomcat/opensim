@@ -4,6 +4,7 @@
    closures and the painter's faces list. */
 import { S } from '../core/state.js';
 import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
+import { wingPlanform } from './wing-planform.js';
 
 /* Draw a volumetric tire (far face + tread band + near face + hub).
    wc: world-space axle centre [x,y,z]. tR: tire radius. */
@@ -555,7 +556,9 @@ export function drawLandingGear(rc) {
         ? _ssZR + (ya - _ssWR) / Math.max(_ssBrk - _ssWR, 1e-9) * (_ssZB - _ssZR)
         : _ssZB + (ya - _ssBrk) / Math.max((_ssWg.span ?? 0.0267) - _ssBrk, 1e-9) * (_ssZT - _ssZB);
       const _ssTopY = S.aircraft?.bellyFairing?.maxWidth ?? _gwR;   // wing ↔ fairing meeting edge
-      const _ssTopZ = _ssWingZ(_ssTopY);
+      /* a wing in the station form: its measured underside at the gear's station */
+      const _ssPl   = wingPlanform(_ssWg);
+      const _ssTopZ = _ssPl ? _ssPl.lowerZ(_ssTopY, _ssPl.chordFrac(_ssTopY, _gMx)) : _ssWingZ(_ssTopY);
       const _ssHalfW = _mTR * 2.8;                  // fore/aft span = the gear-flap half-width (= bay-door _wL)
       for (const [sign, gv2, gv3] of [[+1, 2, 3], [-1, 4, 5]]) {
         const strBkt  = _lerpV3(_animGV[gv2], _animGV[gv3], 0.502);

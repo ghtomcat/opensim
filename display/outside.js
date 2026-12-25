@@ -12,6 +12,7 @@ import { getMapReservedRight } from './map.js';
 
 import { computeFaceNormals, _buildRocket, animHinge } from './outside-shared.js';
 import { deflect } from './lifting-surface.js';
+import { wingPlanform } from './wing-planform.js';
 import { _buildPP, _acPropFromJson } from './outside-pp.js';
 import {
   _r, _WB_WING_DEFAULT, _WB_NP, _buildWB, _acGeoFromJson, _wbCache, _GV, _LIGHTS_wb
@@ -1801,7 +1802,11 @@ ctx.save();
     : isPP ? (S.masterBat ? (_ppGeo?.LIGHTS_ ?? null) : null)
     : (!isRocket && !isBf109 && !isF4U && !isMig15) ? (() => {
         if (!_wbGeo) return _LIGHTS_wb;
-        const _lwg = S.aircraft?.wing ?? _WB_WING_DEFAULT;
+        const _lwg0 = S.aircraft?.wing ?? _WB_WING_DEFAULT;
+        /* a wing in the station form: the tip is its last upright station (the winglet
+           root), on the chord line there */
+        const _lPl = wingPlanform(_lwg0);
+        const _lwg = _lPl ? { ..._lwg0, ..._lPl.legacy(_wbGeo.r * 0.7071), dihedral: _lPl.at(_lPl.tipY).z } : _lwg0;
         const _ltY = _lwg.span;
         /* Nav lights sit at the wing tip (the winglet root), not up at the winglet tip:
            the old preset winglet height floated them above the now data-driven winglet. */
