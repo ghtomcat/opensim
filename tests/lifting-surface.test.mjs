@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildLiftingSurface, deflect, rotate, moveFlap } from '../display/lifting-surface.js';
-import { flapTravel } from '../display/wing-planform.js';
+import { flapTravel, spoilerUp } from '../display/wing-planform.js';
 import { _buildWB, _acGeoFromJson, _WB_NP } from '../display/outside-wb.js';
 
 const NM = 1852, DEG = Math.PI / 180;
@@ -262,4 +262,30 @@ test('a track flap runs along its track by travel × chord, then turns', () => {
   const i = h.idx[0];
   assert.ok(Math.abs(Math.hypot(...V[i].map((v, n) => v - ls.V[i][n])) - 0.5 * h.chord) < 1e-12, 'moved by half its chord');
   assert.ok(ls.hinges.some(q => q.kind === 'spoiler'));
+});
+
+test('spoilers: ground spoilers on the wheels (ramped), speed brake in the air, roll on the wing rolling down', () => {
+  const sp = a350.spoilers;
+  assert.equal(spoilerUp(sp, 1, 1, { speedBrake: 2, wow: true, groundRollT: 3 }), 50, 'all panels dump lift on the ground');
+  assert.equal(spoilerUp(sp, 1, 1, { speedBrake: 2, wow: true, groundRollT: 0.75 }), 25, 'half way through the 1.5 s ramp');
+  assert.equal(spoilerUp(sp, 1, 1, { speedBrake: 1, wow: true, groundRollT: 3 }), 0, 'ARM is not up');
+  assert.equal(spoilerUp(sp, 1, 1, { speedBrake: 2, wow: false }), 0, 'panel 1 is no speed brake');
+  assert.equal(spoilerUp(sp, 4, 1, { speedBrake: 2, wow: false }), 35);
+  assert.equal(spoilerUp(sp, 8, 1, { rollCmd: 1 }), 35, 'rolling right: the right wing\'s roll panels up');
+  assert.equal(spoilerUp(sp, 8, -1, { rollCmd: 1 }), 0, 'the left stays down');
+  assert.equal(spoilerUp(sp, 8, 1, { rollCmd: 0.05 }), 0, 'not for a small roll');
+  assert.equal(spoilerUp(sp, 4, -1, { speedBrake: 2, wow: false, rollCmd: 1 }), 0, 'the rising wing gives up its speed brake');
+  assert.equal(spoilerUp(sp, 4, 1, { speedBrake: 2, wow: false, rollCmd: 1 }), 50, 'speed brake + roll, up to the largest maxDeg');
+  assert.equal(spoilerUp({ drag: 0.06 }, 1, 1, { speedBrake: 2, wow: true, groundRollT: 3 }), 0, 'no panels block: none move');
+});
+
+test('the spoiler panels are numbered root → tip; standing up lifts their trailing edge', () => {
+  const geo = _buildWB(_acGeoFromJson(a350, _WB_NP.default));
+  const sp = geo.anim.surfaces.filter(q => q.kind === 'spoiler' && q.side === 1);
+  assert.deepEqual(sp.map(q => q.panel), [1, 2, 3, 4, 5, 6, 7, 8]);
+  for (let i = 1; i < sp.length; i++) assert.ok(Math.abs(sp[i].a[1]) + Math.abs(sp[i].b[1]) > Math.abs(sp[i - 1].a[1]) + Math.abs(sp[i - 1].b[1]));
+  const h = sp[3], W = geo.V_.map(p => [...p]);
+  deflect(W, h, -50 * Math.PI / 180, geo.V_);
+  const iTE = h.idx.reduce((a, i) => geo.V_[i][0] < geo.V_[a][0] ? i : a);
+  assert.ok(W[iTE][2] > geo.V_[iTE][2], 'up');
 });

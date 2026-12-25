@@ -416,8 +416,18 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
      would leave its pod is raised to a tenth of the pod's depth above its bottom
      (the hinge records it: `pivots[].clamped` — the A350's inboard one, by 7 cm).
    - **Spoilers and pods**: spoilers are surfaces `{ kind: spoiler, from, to, hinge, te }`
-     — upper-skin panels over the flap's nose, turned down by the stage's `droop` (and
-     up for roll and speedbrake later); without a bay they are not drawn. A pod's back
+     — upper-skin panels over the flap's nose, numbered 1 … n root → tip, turned down by
+     the stage's `droop`; without a bay they are not drawn. What stands them up is the
+     aircraft's `spoilers` block (beside the `drag` the physics reads): `panels` lists
+     which panels do each job — `ground`, `speedbrake`, `roll` — and `maxDeg` how far
+     (`display/wing-planform.js` `spoilerUp`). Ground spoilers: the lever at FULL on the
+     wheels, on the physics' 1.5 s ramp; speed brake: FULL in the air; roll: up on the
+     wing rolling down past a tenth of the full roll rate (the ailerons' roll command),
+     on the other wing taking away from the speed brake. The highest job wins; each
+     panel is eased (`display/smooth.js`) and its angle comes off the droop. The A350's
+     allocation (ground 1–8 at 50°, speed brake 2–7 at 35°, roll 3–8 at 35°) is a
+     stand-in. The physics adds spoiler drag only on the ground: FULL in flight is drawn
+     but does not slow the aircraft yet. A pod's back
      part moves as `aft: { split, follows: 'flap' }` (rigidly with the flap above it,
      from that fraction of its length; `split` left out: from the flap's pivot) or
      `aft: { split, ratio }` (hinged at the split, turning that share of the flap

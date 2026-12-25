@@ -191,7 +191,11 @@ export const aircraft = object(
     inertia: object({ Izz: num }),                   // kg·m² — overrides core/yaw.js's estimate from mass, span and length
     flaps: arrayOf(flapSetting), thrustProfiles: arrayOf(thrustProfile), approachSpeed: num,
     autobrake: bool, fixedGear: bool, gridFins: bool, landingLegs: bool,
-    spoilers: object({ drag: num }),                 // spoilers / speed brake (RET · ARM · FULL, ground spoilers) — absent: none
+    /* spoilers / speed brake (RET · ARM · FULL, ground spoilers) — absent: none. drag: the ground spoilers' (physics);
+       panels: which spoiler panels (1 … n, root → tip, the wing's kind 'spoiler' surfaces) do which job, maxDeg how far
+       each job raises them (drawing only: display/wing-planform.js spoilerUp) */
+    spoilers: object({ drag: num, panels: object({ ground: arrayOf(num), speedbrake: arrayOf(num), roll: arrayOf(num) }),
+                       maxDeg: object({ ground: num, speedbrake: num, roll: num }) }, { doc: { source: str } }),
     /* systems */
     tanks: object({ left: num, right: num, unit: oneOf('L'), density: num, labels: object({ left: str, right: str }), selector: arrayOf(str) }), fuelBurn: num, hasCarbHeat: bool,   // tanks.labels: the two tanks' names (the status bar)
     battery: object({ capacityKwh: num, powerDrawKw: num }), electrical, hydraulics, fuelSystem,
