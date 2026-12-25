@@ -84,6 +84,7 @@ const _COLORS = [
   [225,  55,  55], // 15 debug red (radome)
   [ 55,  95, 235], // 16 debug blue (roof)
   [172, 176, 184], // 17 nozzle silver (brushed metal — core-nozzle sections)
+  [ 70,  74,  82], // 18 panel seam (door outlines cut into the skin)
 ];
 
 /* ── Render profile → geometry bundle ──────────────────────────────

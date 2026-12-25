@@ -1016,14 +1016,17 @@ export function drawPassengerWindows(rc) {
     const _dSilver = 'rgba(198,204,213,0.80)';  // inner silver outline
     const _dGlass  = 'rgba(38,54,80,0.88)';     // door-window glass
     const _dHandle = 'rgba(70,76,88,0.95)';     // handle
-    for (const dx of _doorXs3) {
-      for (const yS of [_wbR, -_wbR]) {
-        _quad3d(dx, yS, dZ,              dhw,        dhh,        null,    _dBlk,    true);  // black border
-        _quad3d(dx, yS, dZ,              dhw * 0.84, dhh * 0.90, null,    _dSilver, true);  // silver inner
-        _quad3d(dx, yS, dZ + dhh * 0.50, dhw * 0.34, dhw * 0.34, _dGlass, _dSilver, true, 0.5); // upper circular window
-        _quad3d(dx, yS, dZ,              dhw * 0.34, dhh * 0.05, _dHandle, null,     true);       // mid handle
-      }
-    }
+    /* Measured doors (geometry.cabinDoors): outside-wb.js locates each on the skin
+       (geo.cabinDoor) — the same decal there, at their measured size */
+    const _door = (dx, yS, dZ, dhw, dhh) => {
+      _quad3d(dx, yS, dZ,              dhw,        dhh,        null,    _dBlk,    true);  // black border
+      _quad3d(dx, yS, dZ,              dhw * 0.84, dhh * 0.90, null,    _dSilver, true);  // silver inner
+      _quad3d(dx, yS, dZ + dhh * 0.50, dhw * 0.34, dhw * 0.34, _dGlass, _dSilver, true, 0.5); // upper circular window
+      _quad3d(dx, yS, dZ,              dhw * 0.34, dhh * 0.05, _dHandle, null,     true);       // mid handle
+    };
+    const _cabD = _wbGeo?.cabinDoor;
+    if (_cabD) for (const d of _cabD) { _door(d.x, d.y, d.z, d.hw, d.hh); _door(d.x, -d.y, d.z, d.hw, d.hh); }
+    else for (const dx of _doorXs3) for (const yS of [_wbR, -_wbR]) _door(dx, yS, dZ, dhw, dhh);
 
     /* Overwing emergency exits — rounded near-black frame around specific cabin
        windows, given by 1-based window index in the JSON ("overwingExits":

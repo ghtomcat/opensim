@@ -371,6 +371,11 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    the canvas renderer keeps 2D decals, drawn at the spots the builder locates
    (`geo.cabinWin`: centre, half-length, half-height). `scripts/glb-cabin-windows.mjs`
    measures them from the GLB's window glass.
+   `geometry.cabinDoors` has the same form plus `seam`, the width of the seam round the
+   door (the outline is its outer edge): WebGL cuts the seam (colour 18) round a panel
+   that keeps the skin's colour; the canvas draws its door decal at `geo.cabinDoor`. It
+   replaces the old `doors` list of vF. `glb-cabin-windows.mjs --doors` measures them
+   from the GLB's panel lines: tall seams, as tall as the door on the widest section.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load

@@ -963,14 +963,22 @@ export function _buildWB(np, opts = {}) {
      every tube cell they touch is cut into pieces, glass and surround coloured. */
   const _cabin = opts.cabinCuts && np.cabinWindows?.at?.length ? _cabinWindowRegions(np.cabinWindows, _allRings) : [];
   const cabinWin = np.cabinWindows?.at?.length ? _cabinWindowSpots(np.cabinWindows, _allRings) : null;
-  if (np.profileWindows?.length || np.profileMask?.length || _cabin.length)
+  /* Doors (geometry.cabinDoors): the panel inside the seam keeps the skin's colour,
+     the seam around it (outline → `seam` inside it) is cut in colour 18 */
+  const _cd = np.cabinDoors;
+  const _doorIn = opts.cabinCuts && _cd?.at?.length ? _cabinWindowRegions({ ..._cd, outline: _shrink(_cd.outline, _cd.seam ?? 0) }, _allRings) : [];
+  const _doorOut = opts.cabinCuts && _cd?.at?.length ? _cabinWindowRegions(_cd, _allRings) : [];
+  const cabinDoor = _cd?.at?.length ? _cabinWindowSpots(_cd, _allRings) : null;
+  if (np.profileWindows?.length || np.profileMask?.length || _cabin.length || _doorOut.length)
     _cutSkinRegions(V_, F_, FC_, rb, N, _allRings.map(g => g.vF), [
       ...(np.profileWindows ?? []).map(poly => ({ poly, col: 8 })),   // glass first: it wins
       ..._cabin.map(poly => ({ poly, col: 8 })),
+      ..._doorIn.map(poly => ({ poly, col: SKIN })),                  // the door panel, then its seam
+      ..._doorOut.map(poly => ({ poly, col: 18 })),
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, ey: np.ey, ez, wing: np.wing, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, ey: np.ey, ez, wing: np.wing, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
@@ -1008,6 +1016,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     profileWindows: _prof?.windows,
     profileMask:   _prof?.mask,
     cabinWindows:  jGeo.cabinWindows ?? null,
+    cabinDoors:    jGeo.cabinDoors ?? null,
     cockpitPanels: _prof?.windows ? undefined : nose.cockpitPanels ?? baseNp.cockpitPanels,
     cockpitPanelR: nose.cockpitPanelR ?? baseNp.cockpitPanelR,
     cockpitMask:   _prof?.windows ? null : nose.cockpitMask ?? baseNp.cockpitMask ?? null,
@@ -1129,6 +1138,14 @@ function _splitByTri(S, T) {
    At each window the section is the tube's (rings linear between stations, as the
    cells are): its upper half-ellipse gives the centre's angle and the arc length per
    degree there, so the outline keeps its size on the skin wherever the fuselage narrows. */
+const SKIN = -1;   // a region colour: the piece is claimed but keeps the cell's colour
+/* An outline pulled in by `by` on every side (its box shrunk about the centre) — the
+   inner edge of a door's seam */
+function _shrink(outline, by) {
+  const fo = outline.map(p => p[0]), up = outline.map(p => p[1]);
+  const hw = (Math.max(...fo) - Math.min(...fo)) / 2, hh = (Math.max(...up) - Math.min(...up)) / 2;
+  return outline.map(([f, u]) => [f * (hw - by) / hw, u * (hh - by) / hh]);
+}
 function _cabinSection(cw, rings, x) {
   let i = 0; while (i < rings.length - 2 && rings[i + 1].vF > x) i++;
   const a = rings[i], b = rings[i + 1], f = Math.max(0, Math.min(1, (a.vF - x) / (a.vF - b.vF)));
@@ -1198,8 +1215,9 @@ function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {
           if (!vid.has(key)) { vid.set(key, V_.length); V_.push(map(q)); }
           return vid.get(key);
         });
-        if (k === 0) { F_[fi] = idx; FC_[fi] = pc.col ?? body; }
-        else { F_.push(idx); FC_.push(pc.col ?? body); }
+        const col = pc.col == null || pc.col === SKIN ? body : pc.col;   // SKIN: claimed, the cell's own colour
+        if (k === 0) { F_[fi] = idx; FC_[fi] = col; }
+        else { F_.push(idx); FC_.push(col); }
       });
     }
   }

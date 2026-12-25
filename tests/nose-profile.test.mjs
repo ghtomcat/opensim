@@ -103,7 +103,7 @@ test('cabin windows: cut into the fuselage skin, both sides, the same size where
   const ac = JSON.parse(readFileSync(new URL('../aircraft/a350.json', import.meta.url)));
   const NM = 1852, m = x => x / NM;
   const sq = [[m(0.15), m(-0.2)], [m(0.15), m(0.2)], [m(-0.15), m(0.2)], [m(-0.15), m(-0.2)]];   // 0.3 × 0.4 m
-  const build = cw => { const a = structuredClone(ac); if (cw) a.geometry.cabinWindows = cw; else delete a.geometry.cabinWindows;
+  const build = cw => { const a = structuredClone(ac); delete a.geometry.cabinDoors; if (cw) a.geometry.cabinWindows = cw; else delete a.geometry.cabinWindows;
     return _buildWB(_acGeoFromJson(a, _WB_NP.default), { cabinCuts: true }); };
   const tip = ac.nose.tipX;
   const at = [tip - m(9.3), tip - m(30)];                 // one where the fuselage still narrows, one mid-cabin
@@ -123,7 +123,7 @@ test('cabin windows: cut into the fuselage skin, both sides, the same size where
     assert.ok(Math.abs(zs.reduce((s, z) => s + z, 0) / zs.length - 0.66) < 0.05, 'at its height');
   }
   /* without cabinCuts (the canvas): no cut, but each window located for the decals */
-  const loc = _buildWB(_acGeoFromJson({ ...structuredClone(ac), geometry: { ...ac.geometry, cabinWindows: { z: m(0.66), outline: sq, at } } }, _WB_NP.default));
+  const loc = _buildWB(_acGeoFromJson({ ...structuredClone(ac), geometry: { ...ac.geometry, cabinDoors: undefined, cabinWindows: { z: m(0.66), outline: sq, at } } }, _WB_NP.default));
   assert.equal(loc.F_.length, plain.F_.length, 'no faces added');
   assert.equal(loc.cabinWin.length, 2);
   for (const w of loc.cabinWin) {
@@ -135,4 +135,30 @@ test('cabin windows: cut into the fuselage skin, both sides, the same size where
        up to r·(1 − cos 11.25°) ≈ 6 cm inside it */
     assert.ok(Math.abs(w.y - yc) * NM < 0.065, `on the skin where the cut window is (${((w.y - yc) * NM).toFixed(3)} m)`);
   }
+});
+
+test('cabin doors: a seam cut around a panel of skin (WebGL), located for the decals (canvas)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { _buildWB } = await import('../display/outside-wb.js');
+  const ac = JSON.parse(readFileSync(new URL('../aircraft/a350.json', import.meta.url)));
+  const NM = 1852, m = x => x / NM, tip = ac.nose.tipX;
+  const box = [[m(0.6), m(-1.1)], [m(0.6), m(1.1)], [m(-0.6), m(1.1)], [m(-0.6), m(-1.1)]];   // 1.2 × 2.2 m
+  const cd = { z: m(0.7), outline: box, seam: m(0.03), at: [tip - m(30)] };
+  const build = (doors, cuts) => { const a = structuredClone(ac); delete a.geometry.cabinWindows;
+    if (doors) a.geometry.cabinDoors = doors; else delete a.geometry.cabinDoors;
+    return _buildWB(_acGeoFromJson(a, _WB_NP.default), cuts ? { cabinCuts: true } : {}); };
+  const faceA = (g, f) => { const P = f.map(k => g.V_[k].map(c => c * NM)); let A = 0;
+    for (let j = 1; j < P.length - 1; j++) { const u = P[j].map((c, k) => c - P[0][k]), w = P[j + 1].map((c, k) => c - P[0][k]);
+      A += 0.5 * Math.hypot(u[1]*w[2] - u[2]*w[1], u[2]*w[0] - u[0]*w[2], u[0]*w[1] - u[1]*w[0]); } return A; };
+  const area = (g, keep = () => true) => g.F_.reduce((s, f, i) => keep(i) ? s + faceA(g, f) : s, 0);
+  const plain = build(null, true), cut = build(cd, true);
+  near(area(cut), area(plain), area(plain) * 1e-8, 'skin area unchanged');
+  const seam = area(cut, i => cut.FC_[i] === 18);
+  near(seam, 2 * 2 * (1.2 + 2.2 - 2 * 0.03) * 0.03, 0.02, 'a 3 cm seam round a 1.2 × 2.2 m door, both sides');
+  assert.ok(!plain.FC_.includes(18), 'no seam without doors');
+  /* the canvas build: no cut, the door located on the skin */
+  const canvas = build(cd, false);
+  assert.equal(canvas.F_.length, plain.F_.length, 'no faces added');
+  assert.equal(canvas.cabinDoor.length, 1);
+  near(canvas.cabinDoor[0].hw * NM, 0.6, 1e-9, 'half-length'); near(canvas.cabinDoor[0].z * NM, 0.7, 1e-9, 'height');
 });
