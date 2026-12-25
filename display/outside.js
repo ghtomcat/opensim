@@ -354,6 +354,10 @@ const _prof = { on: !!_profCfg.on, _inst: false, fps: 60, frameMs: 0, buildT0: 0
                 buildMs: 0, sortMs: 0, fillMs: 0, restMs: 0, faces: 0, drawFaces: 0, lastT: 0,
                 max: { render: 0, build: 0, rest: 0, faces: 0 } };
 
+/** The profiler's numbers, to read (a dev tool: the frame's ms always; build, sort and fill while it's on — the y key) */
+export function outsideProfile() { return _prof; }
+export function setOutsideProfiling(on) { _prof.on = !!on; if (on) _prof.max = { render: 0, build: 0, rest: 0, faces: 0 }; }
+
 export function tickOutside() {
   if (!_canvas || !_canvas.offsetWidth || !_canvas.offsetHeight) return;
   if (!_prof._inst) { _prof._inst = true;
