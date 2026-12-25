@@ -936,6 +936,13 @@ The header describes the recorder as "tamper-evident". The download appends `{ t
 
 **Fix.** Keep `renderTerrain()` as an orchestrator over a shared view object (projection, pose, time of day, DPR) and move each layer into its own function/module: `sky`, `celestial`, `globe`, `ground`, `water`, `nightLights`, `airport/*` (runways, lights, signs, buildings), `weather` (clouds, haze), `cockpitOverlay`. Behaviour-preserving first, checked with before/after screenshots per camera mode. **Done when.** No function in `terrain.js` above ~300 lines; the outside views match the pre-split screenshots.
 
+### The full outside view leaves the dual glass panel's displays on top
+*Found 2026-12-25 · `index.html`, `_applyViewMode()` (mode 2) and the `body.panel-dual` CSS*
+
+In an aircraft with the dual glass panel (the A350 on `lszh-approach`), the V key's third view — full outside, no instruments — still shows the panel's displays over the outside view. Mode 2 hides `#pfd` (inline `display: none`) and the elements in `uiEls` (`panel`, `ptt-indicator`, `com-container`, `checklist`), but the dual panel's second display and its glareshield strip are shown by CSS alone — `body.panel-dual #nd { display: block }`, `body.panel-dual #fcu { display: block }` — and mode 2 never hides them; it only drops their `combined` class, which puts them back at their full-screen size (`#nd:not(.combined)`: `top: 9vh; height: 91vh`). Mode 0 and the combined view are right. Workaround while checking the canvas: use the combined view (V from the instruments), as the sort check does.
+
+**Fix.** Mode 2 hides every display the panel shows — `#nd` and `#fcu` with `#pfd` (or one class on `body`, e.g. `outside-full`, that the `panel-dual` rules yield to) — and modes 0/1 restore them. **Done when.** On the A350, V → V → V shows the outside view alone; V again brings the PFD, ND and FCU back in their places.
+
 ### The airliners' main gear hangs from the old belly-fairing lobe, not from the wing
 *Found 2026-12-25 · `display/belly-fairing.js` (`bodyLowerZ`), `outside-gear-draw.js`, `outside-gear-mesh.js`, `outside.js` (the gear height)*
 
