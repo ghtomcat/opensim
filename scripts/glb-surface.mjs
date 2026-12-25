@@ -218,6 +218,7 @@ function measureWing() {
   const rings = readGlbRings(glbPath, MESH);
   if (!rings.length) { console.error(`no section rings in meshes named *${MESH}*`); process.exit(1); }
   let rows = [];
+  const podRings = [];   // the rings that are no wing section: the fairing pods' cross-sections
   for (const R of rings) {
     const le = R.reduce((q, p) => (p[2] > q[2] ? p : q)), te = R.reduce((q, p) => (p[2] < q[2] ? p : q));
     const cx = R.reduce((a, p) => a + p[0], 0) / R.length, cy = R.reduce((a, p) => a + p[1], 0) / R.length;
@@ -229,7 +230,7 @@ function measureWing() {
     if (ty < 0) { tx = -tx; ty = -ty; }                      // thickness up
     const pr = R.map(p => (p[0] - cx) * tx + (p[1] - cy) * ty);
     const t = Math.max(...pr) - Math.min(...pr), chord = le[2] - te[2];
-    if (chord < 3 * t || chord < 0.05) continue;             // no wing section (a fairing's cross-section)
+    if (chord < 3 * t || chord < 0.05) { podRings.push(R); continue; }   // no wing section (a fairing's cross-section)
     /* the span direction ⟂ thickness, outward; cant its rise above the horizontal */
     const out = Math.sign(le[0]) || 1, sx = ty * out, sy = Math.abs(tx);
     const cant = Math.atan2(tx * -out >= 0 ? sy : -sy, sx * out) * 180 / Math.PI;
@@ -269,22 +270,36 @@ function measureWing() {
   let A = rows[0].s * (rows[0].le - rows[0].te);
   for (let i = 1; i < rows.length; i++) A += (rows[i].s - rows[i - 1].s) * ((rows[i].le - rows[i].te) + (rows[i - 1].le - rows[i - 1].te)) / 2;
   console.log(`  span ${(2 * rows.at(-1).s).toFixed(2)} m, area ${(2 * A).toFixed(1)} m² (root chord carried to the centreline)`);
-  const ail = measureAilerons(rows);
-  for (const a of ail.surfaces) console.log(`  ${a.name}: ${a._s[0].toFixed(2)} → ${a._s[1].toFixed(2)} m out, hinge at ` +
-    `${(a.hinge[0] * 100).toFixed(1)}% → ${(a.hinge[1] * 100).toFixed(1)}% chord`);
+  const pods = measurePods(podRings);
+  for (const p of pods) console.log(`  fairing at ${p.y.toFixed(2)} m out: ${(zMax - p.rings[0].z).toFixed(2)} → ${(zMax - p.rings.at(-1).z).toFixed(2)} m from the nose, ` +
+    `${(2 * Math.max(...p.rings.map(r => r.hw))).toFixed(2)} m wide, down to ${(Math.min(...p.rings.map(r => r.bot)) - axis).toFixed(2)} m; ${p.rings.length} rings kept`);
+  const L = wingLines(rows);
+  const ail = measureAilerons(L);
+  const flp = measureFlaps(L, ail.surfaces.length ? ail.surfaces[0]._s[0] : rows.at(-1).s);
+  const spl = measureSpoilers(L, flp);
+  const span = a => `${a._s[0].toFixed(2)} → ${a._s[1].toFixed(2)} m out, hinge at ${(a.hinge[0] * 100).toFixed(1)}% → ${(a.hinge[1] * 100).toFixed(1)}% chord`;
+  for (const a of flp.surfaces) console.log(`  ${a.name}: ${span(a)}, swept ${a._sweep.toFixed(1)}°, straight within ${(a._resid * 100).toFixed(1)} cm`);
+  if (!flp.surfaces.length) console.log('  no flap seam in the panel lines: no flaps');
+  for (const a of spl.surfaces) console.log(`  ${a.name}: ${a._s[0].toFixed(2)} → ${a._s[1].toFixed(2)} m out, hinge ${(a.hinge[0] * 100).toFixed(1)}% → ${(a.hinge[1] * 100).toFixed(1)}%, ` +
+    `trailing edge ${(a.te[0] * 100).toFixed(1)}% → ${(a.te[1] * 100).toFixed(1)}%`);
+  for (const a of ail.surfaces) console.log(`  ${a.name}: ${span(a)}`);
   if (ail.surfaces.length) console.log(`  aileron hinge swept ${ail.sweep.toFixed(1)}°, straight within ${(ail.resid * 100).toFixed(1)} cm (line width included)`);
   else console.log('  no trailing-edge cuts in the panel lines: no ailerons');
   console.log(JSON.stringify({
     stations: st.map(r => ({ y: n7(r.s / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), z: n7((r.z - axis) / NM), t: n7(r.t / NM),
                              ...(r.cant ? { cant: +r.cant.toFixed(2) } : {}) })),
-    surfaces: ail.surfaces.map(a => ({ name: a.name, kind: 'aileron', from: n7(a._s[0] / NM), to: n7(a._s[1] / NM),
-                                       hinge: a.hinge.map(f => +f.toFixed(4)) })),
+    surfaces: [...flp.surfaces, ...spl.surfaces, ...ail.surfaces].map(a => ({ name: a.name, kind: a.kind, from: n7(a._s[0] / NM), to: n7(a._s[1] / NM),
+                                                          hinge: a.hinge.map(f => +f.toFixed(4)), ...(a.te ? { te: a.te.map(f => +f.toFixed(4)) } : {}) })),
+    fairings: pods.map(p => ({ y: n7(p.y / NM), rings: p.rings.map(r => ({ x: n7(vF(r.z)), hw: n7(r.hw / NM),
+                                                                           top: n7((r.top - axis) / NM), bot: n7((r.bot - axis) / NM) })) })),
   }));
 }
 
-/* The ailerons from the panel lines on the wing's upper surface: rows the wing's
-   sections (span s, GLB z of LE/TE, chord-line height z) */
-function measureAilerons(rows) {
+/* The panel lines on the wing's upper surface, in connected pieces: rows the wing's
+   sections (span s, GLB z of LE/TE, chord-line height z). → { at, frac, span: the
+   spanwise pieces [{ sa, sb, V: [[s, z]], f (mean chord fraction), slope (dz/ds) }],
+   te: the trailing-edge cuts' spans (the chordwise pieces that reach the TE) } */
+function wingLines(rows) {
   const flat = rows.filter(r => !r.cant);
   const at = s => {
     let i = 0; while (i < flat.length - 2 && flat[i + 1].s < s) i++;
@@ -308,26 +323,136 @@ function measureAilerons(rows) {
   for (const [a, b, c] of tk) { par.set(root(b), root(a)); par.set(root(c), root(a)); }
   const pieces = new Map();
   lines.forEach((t, i) => { const r = root(tk[i][0]); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push(t); });
-  const span = [], cuts = [];
+  const span = [], cuts = [], inner = [];
   for (const ts of pieces.values()) {
     const V = ts.flatMap(t => [0, 3, 6].map(k => [Math.abs(t[k]), t[k + 2]]));   // [s, GLB z]
     const sa = Math.min(...V.map(v => v[0])), sb = Math.max(...V.map(v => v[0]));
     const za = Math.min(...V.map(v => v[1])), zb = Math.max(...V.map(v => v[1]));
-    if (sb - sa > zb - za) span.push({ sa, sb, V, f: V.reduce((q, v) => q + frac(v[0], v[1]), 0) / V.length });
-    else if (frac(V.find(v => v[1] === za)[0], za) > 0.97) cuts.push(V.reduce((q, v) => q + v[0], 0) / V.length);
+    if (sb - sa > zb - za) span.push({ sa, sb, V, f: V.reduce((q, v) => q + frac(v[0], v[1]), 0) / V.length, ...fitLine(V) });
+    else {
+      const sm = V.reduce((q, v) => q + v[0], 0) / V.length, fs = V.map(v => frac(v[0], v[1]));
+      if (frac(V.find(v => v[1] === za)[0], za) > 0.97) cuts.push(sm);
+      else inner.push({ s: sm, f0: Math.min(...fs), f1: Math.max(...fs) });   // a cut short of the TE (a spoiler's end)
+    }
   }
   /* the trailing-edge cuts, a doubled line counted once */
   cuts.sort((a, b) => a - b);
   const te = cuts.filter((c, i) => i === 0 || c - cuts[i - 1] > 0.1);
-  if (te.length < 2) return { surfaces: [] };
-  /* one hinge through the spanwise lines aft of mid-chord between the outer cuts */
-  const run = span.filter(p => p.f > 0.5 && p.sa > te[0] - 0.1 && p.sb < te.at(-1) + 0.1).flatMap(p => p.V);
-  const n = run.length, ms = run.reduce((q, v) => q + v[0], 0) / n, mz = run.reduce((q, v) => q + v[1], 0) / n;
-  const b = run.reduce((q, v) => q + (v[0] - ms) * (v[1] - mz), 0) / run.reduce((q, v) => q + (v[0] - ms) ** 2, 0);
+  return { at, frac, span, te, inner };
+}
+
+/* The flap-track fairings: the pods' cross-sections (rings across the flow, one GLB z
+   each) grouped by their span; each pod root → tail as rings { z, hw (half-width), top,
+   bot (GLB y) }, the rings a straight line between their neighbours gives (within
+   --tol) left out. → [{ y (span of its centre), rings }] root → tip */
+function measurePods(podRings) {
+  const R = podRings.map(r => {
+    const xs = r.map(p => p[0]), ys = r.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs);
+    return { s: Math.abs((x0 + x1) / 2), z: r[0][2], hw: (x1 - x0) / 2, top: Math.max(...ys), bot: Math.min(...ys) };
+  }).sort((a, b) => a.s - b.s);
+  const groups = [];
+  for (const r of R) { const g = groups.at(-1); if (g && r.s - g.at(-1).s < 0.5) g.push(r); else groups.push([r]); }
+  return groups.map(g => {
+    const rr = g.sort((a, b) => b.z - a.z);                 // nose → tail
+    const kept = new Set([0, rr.length - 1]);
+    const keepP = (a, b) => {
+      let worst = -1, iw = -1;
+      for (let i = a + 1; i < b; i++) {
+        const f = (rr[i].z - rr[a].z) / (rr[b].z - rr[a].z);
+        const d = Math.max(...['hw', 'top', 'bot'].map(k => Math.abs(rr[i][k] - (rr[a][k] + f * (rr[b][k] - rr[a][k])))));
+        if (d > worst) { worst = d; iw = i; }
+      }
+      if (worst > TOL) { keepP(a, iw); kept.add(iw); keepP(iw, b); }
+    };
+    keepP(0, rr.length - 1);
+    return { y: rr.reduce((q, r) => q + r.s, 0) / rr.length, rings: [...kept].sort((a, b) => a - b).map(i => rr[i]) };
+  });
+}
+
+/* the least-squares line z = a + b·s through points [[s, z]]; its worst residual */
+function fitLine(V) {
+  const n = V.length, ms = V.reduce((q, v) => q + v[0], 0) / n, mz = V.reduce((q, v) => q + v[1], 0) / n;
+  const b = V.reduce((q, v) => q + (v[0] - ms) * (v[1] - mz), 0) / V.reduce((q, v) => q + (v[0] - ms) ** 2, 0);
   const a = mz - b * ms;
-  const resid = Math.max(...run.map(v => Math.abs(v[1] - (a + b * v[0]))));
+  return { a, b, resid: Math.max(...V.map(v => Math.abs(v[1] - (a + b * v[0])))) };
+}
+
+/* The ailerons: the trailing-edge cuts cut the trailing edge into them (neighbours
+   share a cut); one hinge through the spanwise lines aft of mid-chord between the
+   outer cuts */
+function measureAilerons(L) {
+  const { frac, span, te } = L;
+  if (te.length < 2) return { surfaces: [] };
+  const run = span.filter(p => p.f > 0.5 && p.sa > te[0] - 0.1 && p.sb < te.at(-1) + 0.1).flatMap(p => p.V);
+  const { a, b, resid } = fitLine(run);
   const names = te.length === 2 ? ['aileron'] : te.length === 3 ? ['aileron-in', 'aileron-out'] : te.slice(1).map((_, i) => `aileron-${i + 1}`);
-  const surfaces = te.slice(1).map((c, i) => ({ name: names[i], _s: [te[i], c],
+  const surfaces = te.slice(1).map((c, i) => ({ name: names[i], kind: 'aileron', _s: [te[i], c],
     hinge: [frac(te[i], a + b * te[i]), frac(c, a + b * c)] }));
   return { surfaces, resid, sweep: Math.atan(Math.abs(b)) * 180 / Math.PI };
+}
+
+/* The flaps, inboard of the ailerons: their seam is the aft-most spanwise line aft of
+   mid-chord (the spoilers' trailing edge over the flap; the line ahead of it is the
+   spoilers' hinge). The seam's pieces, root → tip, split where its sweep turns by more
+   than 10° (a flap's end; the spoiler panels kink it by a few degrees — the A350's by
+   4.5° at 5.98 m, over one flap, as the photos confirm): one flap per run, a hinge
+   fitted through each; neighbours meet where the seam turns. */
+function measureFlaps(L, sOut) {
+  const { frac, span } = L;
+  const cand = span.filter(p => p.f > 0.5 && p.sb < sOut + 0.1);
+  /* the seam: no other candidate overlaps it further aft */
+  const seam = cand.filter(p => !cand.some(q => q !== p && q.f > p.f + 0.02 && q.sa < (p.sa + p.sb) / 2 && q.sb > (p.sa + p.sb) / 2))
+    .sort((p, q) => p.sa - q.sa);
+  if (!seam.length) return { surfaces: [] };
+  const runs = [[seam[0]]];
+  for (const p of seam.slice(1)) {
+    const r = runs.at(-1), q = r.at(-1);
+    const turn = Math.abs(Math.atan(p.b) - Math.atan(q.b)) * 180 / Math.PI;
+    if (turn > 10 || p.sa - q.sb > 0.3) runs.push([p]); else r.push(p);
+  }
+  const fits = runs.map(r => ({ ...fitLine(r.flatMap(p => p.V)), s0: r[0].sa, s1: Math.max(...r.map(p => p.sb)) }));
+  /* neighbours meet where the seam turns (the gap between their runs); there both take
+     the mean of their lines */
+  const cut = [];
+  for (let i = 1; i < fits.length; i++) {
+    const A = fits[i - 1], B = fits[i], sx = (A.s1 + B.s0) / 2;
+    A.s1 = sx; B.s0 = sx; cut[i] = (frac(sx, A.a + A.b * sx) + frac(sx, B.a + B.b * sx)) / 2;
+  }
+  const names = fits.length === 1 ? ['flap'] : fits.length === 2 ? ['flap-in', 'flap-out'] : fits.map((_, i) => `flap-${i + 1}`);
+  const surfaces = fits.map((f, i) => ({ name: names[i], kind: 'flap', _s: [f.s0, f.s1],
+    hinge: [cut[i] ?? frac(f.s0, f.a + f.b * f.s0), cut[i + 1] ?? frac(f.s1, f.a + f.b * f.s1)], _resid: f.resid,
+    _sweep: Math.atan(Math.abs(f.b)) * 180 / Math.PI }));
+  return { surfaces, seam };
+}
+
+/* The spoilers over the flaps: panels between the seam's start and the last of the
+   chordwise cuts short of the trailing edge (between the spoilers' hinge line and the
+   seam; a staggered cut — two within 0.3 m — counted once, at their middle). Each
+   panel: its hinge (the line ahead of the seam) and trailing edge (the seam), each a
+   line fitted through the pieces over it; at a shared cut both panels take the mean. */
+function measureSpoilers(L, flaps) {
+  const { frac, span, inner } = L;
+  if (!flaps.surfaces.length) return { surfaces: [] };
+  const s0 = flaps.surfaces[0]._s[0], s1 = flaps.surfaces.at(-1)._s[1];
+  const seam = new Set(flaps.seam);
+  const cs = inner.filter(c => c.s > s0 + 0.3 && c.s < s1 + 0.3 && c.f0 > 0.5).map(c => c.s).sort((a, b) => a - b);
+  const cuts = [];
+  for (const c of cs) { const g = cuts.at(-1); if (g && c - g.at(-1) < 0.3) g.push(c); else cuts.push([c]); }
+  const ends = [s0, ...cuts.map(g => g.reduce((q, v) => q + v, 0) / g.length)];
+  const hingeLines = span.filter(p => p.f > 0.5 && !seam.has(p) && p.sb < s1 + 0.6);
+  const fitIn = (P, a, b) => {
+    const V = P.filter(p => (p.sa + p.sb) / 2 > a && (p.sa + p.sb) / 2 < b).flatMap(p => p.V);
+    const { a: k0, b: k1 } = fitLine(V);
+    return [frac(a, k0 + k1 * a), frac(b, k0 + k1 * b)];
+  };
+  const panels = ends.slice(0, -1).map((a, i) => {
+    const b = ends[i + 1];
+    return { name: `spoiler-${i + 1}`, kind: 'spoiler', _s: [a, b], hinge: fitIn(hingeLines, a, b), te: fitIn([...seam], a, b) };
+  });
+  for (let i = 1; i < panels.length; i++) for (const k of ['hinge', 'te']) {
+    const m = (panels[i - 1][k][1] + panels[i][k][0]) / 2;
+    panels[i - 1][k][1] = m; panels[i][k][0] = m;
+  }
+  return { surfaces: panels };
 }
