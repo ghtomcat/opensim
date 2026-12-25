@@ -78,6 +78,39 @@ export function _buildWB(np) {
   const _vsTL = _vs?.tipLE     ?? (np.vstabTipLE ?? -0.016)*ts;
   const _vsTH = _vs?.tipHinge  ?? -0.019*ts;
   const _vsTT = _vs?.tipTE     ?? tailX;
+  /* Aft fuselage: measured rings (geometry.tailRings — every ring aft of the nose rings,
+     e.g. from the DWG-derived GLB via scripts/glb-fuselage-rings.mjs) or, without them,
+     the five legacy rings stretched to tailX. With data rings the fin and stabiliser
+     roots sit on the measured fuselage (_fusAt); without, on the legacy full radius r. */
+  const _tailData = Array.isArray(np.tailRings) && np.tailRings.length > 0;
+  const tailRings = _tailData ? np.tailRings : [
+    { vF:        0.001, r: r,    col: 0 },              // ring nNose+0: wing-stn (fixed)
+    { vF: -0.010 * ts,  r: r,    col: 0 },              // ring nNose+1: rear
+    { vF: -0.014 * ts,  ry: r, rz: r*0.88, col: 0, cz: r*0.12 }, // ring nNose+2: full width, belly rises
+    { vF: -0.017 * ts,  ry: r, rz: r*0.65,         cz: r*0.35 }, // ring nNose+3: full width, belly rises
+    { vF: -0.0205 * ts, ry: r*0.28, rz: r*0.22, cz: r*0.70 }, // ring nNose+4: APU exhaust, belly risen
+  ];
+  const _allRings = [...np.noseRings, ...tailRings];   // nose → tail, vF decreasing
+  /* The fuselage at station x, interpolated between rings: half-width, centre, top */
+  const _ringP = g => ({ ry: g.ry ?? g.r, cz: g.cz ?? 0, top: (g.cz ?? 0) + (g.rzTop ?? g.rz ?? g.r) });
+  const _fusAt = x => {
+    const R = _allRings;
+    if (x >= R[0].vF) return _ringP(R[0]);
+    for (let i = 0; i < R.length - 1; i++) {
+      if (x <= R[i].vF && x >= R[i + 1].vF) {
+        const a = _ringP(R[i]), c = _ringP(R[i + 1]);
+        const t = (R[i].vF - x) / Math.max(R[i].vF - R[i + 1].vF, 1e-12);
+        return { ry: a.ry + (c.ry - a.ry) * t, cz: a.cz + (c.cz - a.cz) * t, top: a.top + (c.top - a.top) * t };
+      }
+    }
+    return _ringP(R[R.length - 1]);
+  };
+  /* Index of the ring nearest station x (wireframe joins only) */
+  const _ringNear = x => _allRings.reduce((bi, g, i) => Math.abs(g.vF - x) < Math.abs(_allRings[bi].vF - x) ? i : bi, 0);
+  /* Fin root height on the fuselage: its top at the root LE / hinge / TE stations */
+  const _vsZL = _tailData ? _fusAt(_vsRL).top : r;
+  const _vsZH = _tailData ? _fusAt(_vsRH).top : r;
+  const _vsZT = _tailData ? _fusAt(_vsRT).top : r;
   /* Wing vertical position: by default the root lower surface sits on the 45°
      lower-diagonal (z = -wr). `wing.rootZ` overrides it (lower-surface z, from the
      DWG); the whole wing — break, tip, spoilers (via WV), pylons — shifts with it. */
@@ -182,18 +215,11 @@ export function _buildWB(np) {
      top winglet chord, aft) when given; else the derived rake from the root LE. */
   const _wgTipLEx = (_wg?.tipOffsetMM != null) ? tLE - _wg.tipOffsetMM / 1852000
                   : (tLE - _wgSb) - _wgRake;
-  const nTotal = nNose + 5;            // + 5 fixed tail rings
-  const { V_, F_, FC_, E_, rb } = buildTube(N, [
-    ...np.noseRings,                                    // rings 0…nNose-1: aircraft-specific nose
-    { vF:        0.001, r: r,    col: 0 },              // ring nNose+0: wing-stn (fixed)
-    { vF: -0.010 * ts,  r: r,    col: 0 },              // ring nNose+1: rear
-    { vF: -0.014 * ts,  ry: r, rz: r*0.88, col: 0, cz: r*0.12 }, // ring nNose+2: full width, belly rises
-    { vF: -0.017 * ts,  ry: r, rz: r*0.65,         cz: r*0.35 }, // ring nNose+3: full width, belly rises
-    { vF: -0.0205 * ts, ry: r*0.28, rz: r*0.22, cz: r*0.70 }, // ring nNose+4: APU exhaust, belly risen
-  ]);
+  const nTotal = nNose + tailRings.length;   // nose rings + tail rings (5 legacy, or the data's)
+  const { V_, F_, FC_, E_, rb } = buildTube(N, _allRings);
 
   const noseTip = V_.length;  V_.push([np.tipX, 0, np.tipCz ?? 0]);
-  const tailTip = V_.length;  V_.push([tailX, 0, r * 0.70]);
+  const tailTip = V_.length;  V_.push([tailX, 0, _tailData ? (tailRings.at(-1).cz ?? 0) : r * 0.70]);
 
   /* Engine nacelle ring — 8 verts in the legacy hand-laid order (top, +y diag, +y,
      +y-z diag, bottom, -y-z diag, -y, -y+z diag). ys=+1 right engine / -1 left
@@ -222,8 +248,8 @@ export function _buildWB(np) {
   V_.push(  /* non-tube vertices — b+0..b+151 */
     WV[0], WV[1], WV[4], WV[5],    // b+0..3:  R root lower LE/TE, R tip lower LE/TE
     WV[22], WV[23], WV[26], WV[27], // b+4..7:  L root lower LE/TE, L tip lower LE/TE
-    [_vsRL, 0, r      ],  //  b+8  V-stab root LE
-    [_vsRT, 0, r      ],  //  b+9  V-stab root TE
+    [_vsRL, 0, _vsZL  ],  //  b+8  V-stab root LE
+    [_vsRT, 0, _vsZT  ],  //  b+9  V-stab root TE
     [_vsTL, 0, vstabZ ],  //  b+10 V-stab tip LE
     [_vsTT, 0, vstabZ ],  //  b+11 V-stab tip TE
     [-0.017*ts,  nr3,      0.0      ],  //  b+12 R h-stab root fwd
@@ -308,12 +334,12 @@ export function _buildWB(np) {
   const _vTt = (_vsTL - _vsTT) * 0.045;        // tip  half-thickness = 9%  t/c of the tip  chord
   const _vTE = _vTt * 0.18;                    // closed TE half-gap (small, scales with the fin)
   V_.push(
-    [_vsRL, +_vTr,       r        ], // b+160  root LE  +Y
-    [_vsRL, -_vTr,       r        ], // b+161  root LE  -Y
-    [_vsRH, +_vTr*0.70,  r        ], // b+162  root hinge +Y
-    [_vsRH, -_vTr*0.70,  r        ], // b+163  root hinge -Y
-    [_vsRT, +_vTE,        r        ], // b+164  root TE  +Y
-    [_vsRT, -_vTE,        r        ], // b+165  root TE  -Y
+    [_vsRL, +_vTr,       _vsZL    ], // b+160  root LE  +Y
+    [_vsRL, -_vTr,       _vsZL    ], // b+161  root LE  -Y
+    [_vsRH, +_vTr*0.70,  _vsZH    ], // b+162  root hinge +Y
+    [_vsRH, -_vTr*0.70,  _vsZH    ], // b+163  root hinge -Y
+    [_vsRT, +_vTE,        _vsZT    ], // b+164  root TE  +Y
+    [_vsRT, -_vTE,        _vsZT    ], // b+165  root TE  -Y
     [_vsTL, +_vTt,        vstabZ   ], // b+166  tip  LE  +Y
     [_vsTL, -_vTt,        vstabZ   ], // b+167  tip  LE  -Y
     [_vsTH, +_vTt*0.70,   vstabZ   ], // b+168  tip  hinge +Y
@@ -332,10 +358,10 @@ export function _buildWB(np) {
   const _hsRL = -0.014*ts, _hsRH = -0.01645*ts, _hsRT = -0.0175*ts;
   const _hsTL = -0.016*ts, _hsTH = -0.01705*ts, _hsTT = -0.0175*ts;
   /* Root LE at ring nNose+2 (cz=r*0.12), root hinge at ring nNose+3 (cz=r*0.26) */
-  const _hsRY  = r;               // root LE y — ry-equator of ring nNose+2 (ry=r)
-  const _hsRZ  = r * 0.12;       // root LE z center
-  const _hsHY  = r;              // hinge/TE root y — ry-equator of ring nNose+3 (ry=r)
-  const _hsHZ  = r * 0.26;       // hinge/TE root z center
+  const _hsRY  = _tailData ? _fusAt(_hsRL).ry : r;          // root LE y — ry-equator of ring nNose+2 (ry=r)
+  const _hsRZ  = _tailData ? _fusAt(_hsRL).cz : r * 0.12;   // root LE z center
+  const _hsHY  = _tailData ? _fusAt(_hsRH).ry : r;          // hinge/TE root y — ry-equator of ring nNose+3 (ry=r)
+  const _hsHZ  = _tailData ? _fusAt(_hsRH).cz : r * 0.26;   // hinge/TE root z center
   V_.push(
     // R side (b+172..b+183)
     [_hsRL,  _hsRY,  _hsRZ+_hTr], [_hsRL,  _hsRY,  _hsRZ-_hTr],  // b+172/173 R root LE up/dn
@@ -400,7 +426,7 @@ export function _buildWB(np) {
   /* V-stab LE nose vertices (b+232/b+233) — rounded cap, mirrors wing _leN approach.
      Thickness in Y → nose sits at y=0, offset forward (more positive x) by half-thickness. */
   V_.push(
-    [_vsRL + _vTr, 0, r      ],   // b+232  root LE nose
+    [_vsRL + _vTr, 0, _vsZL  ],   // b+232  root LE nose
     [_vsTL + _vTt, 0, vstabZ ],   // b+233  tip  LE nose
   );
 
@@ -603,11 +629,12 @@ export function _buildWB(np) {
     }
   }
   /* Fuselage ↔ non-tube connections */
-  const wStn = rb[nNose], tail = rb[nNose+2];
+  const wStn = rb[_tailData ? _ringNear(0.001) : nNose];
+  const tail = rb[_tailData ? _ringNear(_vsRL) : nNose+2], tailAft = rb[_tailData ? _ringNear(_vsRT) : nNose+3];
   E_.push(
     [wStn+6, b+0],[wStn+6, b+1],[wStn+10, b+4],[wStn+10, b+5],   // fuselage → lower wing root
     [wStn+6, b+116],[wStn+6, b+117],[wStn+10, b+120],[wStn+10, b+121],  // fuselage → upper wing root
-    [tail,         b+8],[rb[nNose+3], b+9],
+    [tail,         b+8],[tailAft, b+9],
     [tail+N4, b+12],[tail+N3, b+16],
   );
   /* Non-tube edges */
@@ -887,7 +914,7 @@ export function _buildWB(np) {
     const _dfFrac  = Math.max(0, Math.min(1, (_df.blendZ - r) / (vstabZ - r)));
     const _dfApexX = _vsRL + (_vsTL - _vsRL) * _dfFrac;
     const _dfB = V_.length;
-    V_.push([_df.leX, 0, r], [_vsRL, 0, r], [_dfApexX, 0, _df.blendZ]);
+    V_.push([_df.leX, 0, _tailData ? _fusAt(_df.leX).top : r], [_vsRL, 0, _vsZL], [_dfApexX, 0, _df.blendZ]);
     F_.push([_dfB, _dfB + 1, _dfB + 2]); FC_.push(2);   // vtail colour (tail livery red)
     F_.push([_dfB, _dfB + 2, _dfB + 1]); FC_.push(2);
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
@@ -929,6 +956,8 @@ export function _acGeoFromJson(aircraft, baseNp) {
     cockpitMask:   nose.cockpitMask   ?? baseNp.cockpitMask ?? null,
     windows:       nose.windows       ?? baseNp.windows,
     tailX:         jGeo.tailX         ?? baseNp.tailX,
+    tailRings:     (jGeo.tailRings ?? baseNp.tailRings)?.map(rg => ({
+                     ...rg, ...(rg.rFrac != null ? { r: r * rg.rFrac } : {}) })),
     vstabZ:        jGeo.vstabZ        ?? baseNp.vstabZ,
     hstabY:        jGeo.hstabY        ?? baseNp.hstabY,
     vstabTipLE:    jGeo.vstabTipLE    ?? baseNp.vstabTipLE,
