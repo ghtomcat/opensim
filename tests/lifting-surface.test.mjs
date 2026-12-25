@@ -1,0 +1,80 @@
+/* OpenSim — display/lifting-surface.js: the lifting-surface builder (the A350 stabiliser) */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { buildLiftingSurface, deflect, rotate } from '../display/lifting-surface.js';
+import { _buildWB, _acGeoFromJson, _WB_NP } from '../display/outside-wb.js';
+
+const NM = 1852, DEG = Math.PI / 180;
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
+const a350 = JSON.parse(readFileSync(new URL('../aircraft/a350.json', import.meta.url)));
+const hs = a350.hstab;
+
+test('a sound mesh: finite vertices, faces of valid indices, a colour each, both sides', () => {
+  for (const fine of [false, true]) {
+    const m = buildLiftingSurface(hs, { fine });
+    assert.ok(m.V.every(v => v.length === 3 && v.every(Number.isFinite)));
+    assert.equal(m.F.length, m.FC.length);
+    assert.ok(m.F.every(f => f.length >= 3 && f.every(i => Number.isInteger(i) && i >= 0 && i < m.V.length)));
+    assert.ok(m.E.every(e => e.every(i => i >= 0 && i < m.V.length)));
+    assert.deepEqual(m.hinges.map(h => [h.name, h.side]), [['elevator', 1], ['elevator', -1]]);
+    assert.equal(m.V.filter(v => v[1] > 0).length, m.V.filter(v => v[1] < 0).length, 'mirrored');
+  }
+});
+
+test('the planform and section follow the stations', () => {
+  const m = buildLiftingSurface(hs, { mirror: false });
+  const tip = hs.stations.at(-1), root = hs.stations[0];
+  near(Math.max(...m.V.map(v => v[1])), tip.y, 1e-12, 'tip half-span');
+  near(Math.max(...m.V.map(v => v[0])), root.le, 1e-12, 'root LE the furthest forward');
+  /* the thickest section: t at ~30 % chord */
+  const st = hs.stations[4], at = m.V.filter(v => Math.abs(v[1] - st.y) < 1e-12);
+  near((Math.max(...at.map(v => v[2])) - Math.min(...at.map(v => v[2]))) * NM, st.t * NM, 0.03 * st.t * NM, 'thickness');
+});
+
+test('the elevator turns about its straight hinge: trailing edge down for +, hinge fixed', () => {
+  const m = buildLiftingSurface(hs);
+  for (const h of m.hinges) {
+    const V = m.V.map(v => v.slice());
+    deflect(V, h, 20 * DEG, m.V);
+    const moved = h.idx.filter(i => Math.hypot(...V[i].map((c, k) => c - m.V[i][k])) > 1e-9);
+    assert.ok(moved.length > 0);
+    /* every turned vertex keeps its distance from the axis; the TE goes down */
+    for (const i of h.idx) {
+      const d = p => { const u = h.b.map((c, k) => c - h.a[k]), w = p.map((c, k) => c - h.a[k]);
+        const l = Math.hypot(...u), x = [u[1]*w[2]-u[2]*w[1], u[2]*w[0]-u[0]*w[2], u[0]*w[1]-u[1]*w[0]]; return Math.hypot(...x) / l; };
+      near(d(V[i]), d(m.V[i]), 1e-12, 'radius about the hinge');
+    }
+    const te = h.idx.reduce((a, i) => (m.V[i][0] < m.V[a][0] ? i : a));
+    assert.ok(V[te][2] < m.V[te][2], 'TE down');
+    /* nothing else moves */
+    const set = new Set(h.idx);
+    assert.ok(V.every((v, i) => set.has(i) || v === m.V[i] || v.every((c, k) => c === m.V[i][k])));
+  }
+});
+
+test('the A350: the hinge where the GLB panel line puts it, the surface span measured', () => {
+  const m = buildLiftingSurface(hs, { mirror: false });
+  const h = m.hinges[0], s = hs.surfaces[0];
+  near(Math.max(h.a[1], h.b[1]), s.to, 1e-12, 'outboard end');
+  /* the hinge's chord fraction at the outboard end */
+  const at = y => { const S = hs.stations; let i = 0; while (i < S.length - 2 && S[i + 1].y < y) i++;
+    const f = (y - S[i].y) / (S[i + 1].y - S[i].y); return { le: S[i].le + f * (S[i + 1].le - S[i].le), te: S[i].te + f * (S[i + 1].te - S[i].te) }; };
+  const o = h.a[1] > h.b[1] ? h.a : h.b, p = at(s.to);
+  near((p.le - o[0]) / (p.le - p.te), s.hinge[1], 1e-9, 'hinge fraction');
+});
+
+test('the wide-body build: the A350 stabiliser from the builder, the elevator in anim.surfaces', () => {
+  const g = _buildWB(_acGeoFromJson(a350, _WB_NP.default));
+  assert.equal(g.anim.surfaces.length, 2);
+  for (const h of g.anim.surfaces) assert.ok(h.idx.every(i => i < g.V_.length));
+  assert.equal(g.F_.length, g.FC_.length);
+  /* the root seated on the fuselage: inboard of the first station */
+  const root = Math.min(...g.anim.surfaces.flatMap(h => h.idx.map(i => Math.abs(g.V_[i][1]))));
+  assert.ok(root < hs.stations[0].y, 'root slid onto the body');
+});
+
+test('rotate: a quarter turn about z', () => {
+  const p = rotate([1, 0, 0], [0, 0, 0], [0, 0, 1], Math.PI / 2);
+  near(p[0], 0, 1e-12, 'x'); near(p[1], 1, 1e-12, 'y'); near(p[2], 0, 1e-12, 'z');
+});
