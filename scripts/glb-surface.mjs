@@ -10,6 +10,8 @@
                                        t  the section's thickness
                --vertical (a fin): [{ z, le, te, t }]  z  the height above the fuselage
                axis (its span), the chord line on the centreline (y, when off it)
+               --wing: [{ y, le, te, z, t, cant }]  cant  the section's tilt about its
+               chord line, degrees, + = tip up (a winglet's; left out when upright)
      surfaces  [{ name, from, to, hinge: [f0, f1] }]   a control surface: its span
                from → to and its hinge's chord fraction at each end (a straight hinge)
 
@@ -25,17 +27,25 @@
           [--name elevator] [--tol 0.02]
      node scripts/glb-surface.mjs <model.glb> <aircraft.json> --vertical
           [--mesh vertical_tail] [--name rudder] …
+     node scripts/glb-surface.mjs <model.glb> <aircraft.json> --wing [--mesh wing_right] [--tol 0.02]
+
+   --wing reads the surface as the converter wrote it, ring by ring in the file's vertex
+   order (scripts/glb-read.mjs readGlbRings), so a section turned up out of the span (a
+   winglet's) is still one section; rings that are no wing section (the flap-track
+   fairings' cross-sections: no chord) and repeats (the tip cap) are left out. No
+   control surfaces yet: the wing's are measured in their own steps.
 
    GLB convention: metres, y up, nose +z, x span (the right side at x < 0).            */
 
 import { readFileSync } from 'node:fs';
-import { readGlbTriangles, slice3 } from './glb-read.mjs';
+import { readGlbTriangles, readGlbRings, slice3 } from './glb-read.mjs';
 
 const NM = 1852;
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : d; };
 const VERT = args.includes('--vertical'); if (VERT) args.splice(args.indexOf('--vertical'), 1);
-const MESH = opt('--mesh', VERT ? 'vertical_tail' : 'horizontal_tail_right');
+const WING = args.includes('--wing'); if (WING) args.splice(args.indexOf('--wing'), 1);
+const MESH = opt('--mesh', WING ? 'wing_right' : VERT ? 'vertical_tail' : 'horizontal_tail_right');
 const LINES = opt('--lines', 'panel_lines');
 const FUS = opt('--fuselage', 'fuselage_white');
 const NAME = opt('--name', VERT ? 'rudder' : 'elevator');
@@ -76,6 +86,8 @@ const fusTop = z => {
   return P.length ? Math.max(...P.map(p => p[1])) : -Infinity;
 };
 const vF = z => tipX - (zMax - z) / NM;   // GLB z → the body frame's vF
+if (WING) { measureWing(); process.exit(0); }
+
 /* the span along GLB x (a stabiliser, out from the centreline) or y (a fin, up); the
    thickness across it, along y or x */
 const spanOf = p => (VERT ? p[1] : Math.abs(p[0]));
@@ -186,3 +198,75 @@ console.log(JSON.stringify({
   stations: st.map(station),
   surfaces: surface ? [{ name: NAME, from: n7(spanM(surface._s[0]) / NM), to: n7(spanM(surface._s[1]) / NM), hinge: surface.hinge.map(f => +f.toFixed(4)) }] : [],
 }));
+
+/* the fuselage's half-width at GLB station z and height y, interpolated between the
+   section's points on either side of that height (the outer ones) */
+function fusHalfWAt(z, y) {
+  const P = slice3(fus, 2, z).map(p => [Math.abs(p[0]), p[1]]);
+  const lo = P.filter(p => p[1] <= y).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+  const hi = P.filter(p => p[1] > y).sort((a, b) => a[1] - b[1] || b[0] - a[0])[0];
+  if (!lo || !hi) return 0;
+  return lo[0] + (y - lo[1]) / (hi[1] - lo[1]) * (hi[0] - lo[0]);
+}
+
+/* ── The wing: one station per section ring ── */
+function measureWing() {
+  const rings = readGlbRings(glbPath, MESH);
+  if (!rings.length) { console.error(`no section rings in meshes named *${MESH}*`); process.exit(1); }
+  let rows = [];
+  for (const R of rings) {
+    const le = R.reduce((q, p) => (p[2] > q[2] ? p : q)), te = R.reduce((q, p) => (p[2] < q[2] ? p : q));
+    const cx = R.reduce((a, p) => a + p[0], 0) / R.length, cy = R.reduce((a, p) => a + p[1], 0) / R.length;
+    /* the thickness direction: the ring's principal spread across the chord (x, y) */
+    let sxx = 0, syy = 0, sxy = 0;
+    for (const p of R) { const dx = p[0] - cx, dy = p[1] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    let tx = Math.cos(ang), ty = Math.sin(ang);
+    if (ty < 0) { tx = -tx; ty = -ty; }                      // thickness up
+    const pr = R.map(p => (p[0] - cx) * tx + (p[1] - cy) * ty);
+    const t = Math.max(...pr) - Math.min(...pr), chord = le[2] - te[2];
+    if (chord < 3 * t || chord < 0.05) continue;             // no wing section (a fairing's cross-section)
+    /* the span direction ⟂ thickness, outward; cant its rise above the horizontal */
+    const out = Math.sign(le[0]) || 1, sx = ty * out, sy = Math.abs(tx);
+    const cant = Math.atan2(tx * -out >= 0 ? sy : -sy, sx * out) * 180 / Math.PI;
+    rows.push({ s: Math.abs(le[0]), le: le[2], te: te[2], z: le[1], t, cant: Math.abs(cant) < 0.05 ? 0 : cant });
+  }
+  /* repeats out (the tip cap), root → tip, and the rows inside the fuselage */
+  rows = rows.filter((r, i) => !rows.slice(0, i).some(q => Math.abs(q.s - r.s) < 1e-3 && Math.abs(q.le - r.le) < 1e-3 && Math.abs(q.te - r.te) < 1e-3 && Math.abs(q.z - r.z) < 1e-3));
+  rows.sort((a, b) => a.s - b.s || a.z - b.z);
+  /* the rows inside the fuselage out, all but the outermost: the builder seats the root
+     on the body by sliding it towards the next station, so the root station just inside
+     the body lands the root on the measured planform (the root fillet's sweep) */
+  const nAll = rows.length;
+  const inside = rows.filter(r => r.s < fusHalfWAt((r.le + r.te) / 2, r.z)).length;
+  rows = rows.slice(Math.max(0, inside - 1));
+  /* Douglas–Peucker over LE, TE, height, thickness (m) and cant (rad, as metres at 1 m) */
+  const dev = (r, a, b) => {
+    const f = (r.s - a.s) / (b.s - a.s);
+    return Math.max(...['le', 'te', 'z', 't'].map(k => Math.abs(r[k] - (a[k] + f * (b[k] - a[k])))),
+                    Math.abs(r.cant - (a.cant + f * (b.cant - a.cant))) * Math.PI / 180);
+  };
+  const kept = new Set([0, rows.length - 1]);
+  const keepW = (a, b) => {
+    let worst = -1, iw = -1;
+    for (let i = a + 1; i < b; i++) { const d = dev(rows[i], rows[a], rows[b]); if (d > worst) { worst = d; iw = i; } }
+    if (worst > TOL) { keepW(a, iw); kept.add(iw); keepW(iw, b); }
+  };
+  keepW(0, rows.length - 1);
+  const st = [...kept].sort((a, b) => a - b).map(i => rows[i]);
+  const n7 = v => +v.toPrecision(7);
+  console.log(`${glbPath}: *${MESH}* ${rings.length} rings, ${nAll} wing sections (${inside} inside the fuselage, the outermost kept), axis at y ${axis.toFixed(3)} m`);
+  console.log(`  root ${rows[0].s.toFixed(2)} m out, tip ${rows.at(-1).s.toFixed(2)} m; ${st.length} stations kept (tol ${TOL} m)`);
+  console.log('     y m    LE m    TE m  chord  height  thick  t/c   cant');
+  for (const r of st) console.log(`  ${r.s.toFixed(2).padStart(6)} ${(zMax - r.le).toFixed(2).padStart(7)} ${(zMax - r.te).toFixed(2).padStart(7)}` +
+    ` ${(r.le - r.te).toFixed(2).padStart(6)} ${(r.z - axis).toFixed(3).padStart(7)} ${r.t.toFixed(3).padStart(6)} ${(r.t / (r.le - r.te) * 100).toFixed(1).padStart(4)}% ${r.cant.toFixed(1).padStart(5)}°`);
+  /* the planform's area, both sides: the trapezoids of the projected chords, the root's
+     chord carried in to the centreline */
+  let A = rows[0].s * (rows[0].le - rows[0].te);
+  for (let i = 1; i < rows.length; i++) A += (rows[i].s - rows[i - 1].s) * ((rows[i].le - rows[i].te) + (rows[i - 1].le - rows[i - 1].te)) / 2;
+  console.log(`  span ${(2 * rows.at(-1).s).toFixed(2)} m, area ${(2 * A).toFixed(1)} m² (root chord carried to the centreline)`);
+  console.log(JSON.stringify({
+    stations: st.map(r => ({ y: n7(r.s / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), z: n7((r.z - axis) / NM), t: n7(r.t / NM),
+                             ...(r.cant ? { cant: +r.cant.toFixed(2) } : {}) })),
+  }));
+}

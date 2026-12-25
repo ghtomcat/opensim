@@ -70,3 +70,33 @@ export function slice3(tris, axis, v) {
   }
   return out;
 }
+
+/** The closed vertex rings of every mesh node whose name contains `meshName`, in the
+    file's vertex order, world space: the converter writes a lofted surface as rings of
+    one section each, a ring's last vertex repeating its first. → [[ [x,y,z], … ], …]
+    (each ring without the repeated vertex; a run that never closes is left out). */
+export function readGlbRings(glbPath, meshName = '') {
+  const buf = readFileSync(glbPath);
+  const jsonLen = buf.readUInt32LE(12);
+  const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8'));
+  const binOff = 20 + jsonLen + 8;
+  const rings = [];
+  for (const n of gltf.nodes) {
+    if (n.mesh == null || !(n.name ?? '').includes(meshName)) continue;
+    if (n.matrix || n.translation || n.rotation || n.scale) throw new Error(`readGlbRings: node ${n.name} has a transform`);
+    for (const p of gltf.meshes[n.mesh].primitives) {
+      const a = gltf.accessors[p.attributes.POSITION], v = gltf.bufferViews[a.bufferView];
+      const stride = v.byteStride ?? 12, start = binOff + (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
+      const P = [];
+      for (let k = 0; k < a.count; k++) { const o = start + k * stride; P.push([buf.readFloatLE(o), buf.readFloatLE(o + 4), buf.readFloatLE(o + 8)]); }
+      const same = (p, q) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6 && Math.abs(p[2] - q[2]) < 1e-6;
+      /* from each start, the first repeat of it closes the ring; a start that never
+         repeats (an open run, as a tip cap's) is stepped over, one vertex at a time */
+      for (let i0 = 0; i0 < P.length - 3;) {
+        let k = i0 + 3; while (k < P.length && !same(P[k], P[i0])) k++;
+        if (k < P.length) { rings.push(P.slice(i0, k)); i0 = k + 1; } else i0++;
+      }
+    }
+  }
+  return rings;
+}
