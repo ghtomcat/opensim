@@ -355,8 +355,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    builder interpolates them (monotone cubic, in √distance from the tip) and samples
    `profile.rings` rings (default 12) of two half-ellipses each, dense at the tip; they
    replace `noseRings`, and the ring-index fields (`radomeRi`, `winFwdRi`, …) don't apply.
-   `scripts/glb-nose-profile.mjs` measures the profile from a DWG-derived GLB, ending
-   where the tail rings take over.
+   `profile.windows` (the cockpit panes) and `profile.mask` (the dark surround) are
+   polygons of corners [vF, t] — t the angle around the section in degrees, 0 at the top,
+   90 at the widest point, 180 at the keel; right side, mirrored. The builder cuts the
+   nose cells they touch into pieces of glass (colour 8), surround (5) and skin, mapped
+   onto each cell's own facet: the windows are faces of the skin in any renderer, and
+   `cockpitPanels` / `cockpitMask` (the overlay pass) are dropped.
+   `scripts/glb-nose-profile.mjs` measures the profile and the panes from a DWG-derived
+   GLB, ending where the tail rings take over.
    `scripts/glb-fuselage-rings.mjs` measures both lists from a DWG-derived GLB.
 
 **Where the derivation runs.** It runs when the aircraft file is authored, not at load

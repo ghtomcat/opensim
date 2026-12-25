@@ -576,7 +576,7 @@ export function _buildWB(np) {
   );   // engine tube/cap colours are pushed by the appended 16-vert nacelle skin
   /* Cockpit window faces — only for ring-sampled aircraft (no cockpitPanels).
      cockpitPanels aircraft are rendered by the post-painter pass; no depth-sorted faces needed. */
-  if (!np.cockpitPanels) {
+  if (!np.cockpitPanels && !np.profileWindows) {
     F_.push(
       [b+104,b+105,b+106,b+107],[b+104,b+107,b+106,b+105],  // R cockpit window
       [b+108,b+109,b+110,b+111],[b+108,b+111,b+110,b+109],  // L cockpit window
@@ -955,6 +955,14 @@ export function _buildWB(np) {
     E_.push([_dfB, _dfB + 2], [_dfB + 1, _dfB + 2]);   // LE ridge + aft edge as wireframe
   }
 
+  /* The lofted nose's windows and surround as faces of the skin (nose.profile.windows /
+     .mask): every nose cell they touch is cut into pieces, glass and surround coloured. */
+  if (np.profileWindows?.length || np.profileMask?.length)
+    _cutNoseRegions(V_, F_, FC_, rb, N, nNose, np.noseRings.map(g => g.vF), [
+      ...(np.profileWindows ?? []).map(poly => ({ poly, col: 8 })),   // glass first: it wins
+      ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
+    ]);
+
   return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, ey: np.ey, ez, wing: np.wing, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
@@ -990,9 +998,11 @@ export function _acGeoFromJson(aircraft, baseNp) {
     winAftRi:      _prof ? undefined : nose.winAftRi ?? baseNp.winAftRi,
     winSiInner:    _prof ? undefined : nose.winSiInner ?? baseNp.winSiInner,
     winSiOuter:    _prof ? undefined : nose.winSiOuter ?? baseNp.winSiOuter,
-    cockpitPanels: nose.cockpitPanels ?? baseNp.cockpitPanels,
+    profileWindows: _prof?.windows,
+    profileMask:   _prof?.mask,
+    cockpitPanels: _prof?.windows ? undefined : nose.cockpitPanels ?? baseNp.cockpitPanels,
     cockpitPanelR: nose.cockpitPanelR ?? baseNp.cockpitPanelR,
-    cockpitMask:   nose.cockpitMask   ?? baseNp.cockpitMask ?? null,
+    cockpitMask:   _prof?.windows ? null : nose.cockpitMask ?? baseNp.cockpitMask ?? null,
     windows:       nose.windows       ?? baseNp.windows,
     tailX:         jGeo.tailX         ?? baseNp.tailX,
     tailRings:     (jGeo.tailRings ?? baseNp.tailRings)?.map(rg => ({
@@ -1026,6 +1036,132 @@ export function _acGeoFromJson(aircraft, baseNp) {
     chevronDepth:      jGeo.chevronDepth      ?? baseNp.chevronDepth,
     bellyFairing:  aircraft.bellyFairing ?? baseNp.bellyFairing,
   };
+}
+
+/* ── Nose regions: windows and surround cut into the nose cells ─────────────────
+   Regions are polygons in (vF, t): t the angle around the section in degrees, 0 at the
+   top, 90 at the widest point (right, +y), 180 at the keel — the right side; the left
+   is mirrored (t → 360 − t). A cell spans two nose rings and two sides (22.5° for 16);
+   each region is cut into convex parts (ear clipping, then merged), each cell clipped
+   against the parts (the first region to claim a piece keeps it), and the pieces mapped onto the cell
+   bilinearly — so they lie on the cell's own facet, crack-free with its neighbours.  */
+const _area2 = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length]; s += a[0] * c[1] - c[0] * a[1]; } return s; };
+function _earClip(poly) {
+  let P = _area2(poly) < 0 ? [...poly].reverse() : [...poly];   // counter-clockwise
+  const tris = [], cross = (o, a, c) => (a[0] - o[0]) * (c[1] - o[1]) - (a[1] - o[1]) * (c[0] - o[0]);
+  const inTri = (q, a, c, d) => cross(a, c, q) >= 0 && cross(c, d, q) >= 0 && cross(d, a, q) >= 0;
+  let guard = P.length * P.length;
+  while (P.length > 3 && guard-- > 0) {
+    let cut = false;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i + P.length - 1) % P.length], c = P[i], d = P[(i + 1) % P.length];
+      if (cross(a, c, d) <= 1e-18) continue;                             // reflex
+      if (P.some(q => q !== a && q !== c && q !== d && inTri(q, a, c, d))) continue;
+      tris.push([a, c, d]); P.splice(i, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (P.length === 3) tris.push(P);
+  return tris;
+}
+/* Clip polygon S by the half-plane left of edge a→c (keep = +1) or right of it (−1) */
+function _clipHalf(S, a, c, keep) {
+  const side = q => keep * ((c[0] - a[0]) * (q[1] - a[1]) - (c[1] - a[1]) * (q[0] - a[0]));
+  const out = [];
+  for (let i = 0; i < S.length; i++) {
+    const p = S[i], q = S[(i + 1) % S.length], sp = side(p), sq = side(q);
+    if (sp >= 0) out.push(p);
+    if ((sp >= 0) !== (sq >= 0)) { const f = sp / (sp - sq); out.push([p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])]); }
+  }
+  return out;
+}
+/* Merge the ear-clip triangles back into a few convex pieces (Hertel–Mehlhorn): drop a
+   shared edge whenever the union of its two pieces stays convex. */
+function _convexParts(poly) {
+  let parts = _earClip(poly);
+  const convex = P => P.every((p, i) => { const a = P[(i + P.length - 1) % P.length], c = P[(i + 1) % P.length];
+    return (p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0]) >= -1e-18; });
+  for (let merged = true; merged;) {
+    merged = false;
+    outer: for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const A = parts[i], B = parts[j];
+      for (let ai = 0; ai < A.length; ai++) {
+        const a0 = A[ai], a1 = A[(ai + 1) % A.length], bi = B.indexOf(a1);
+        if (bi < 0 || B[(bi + 1) % B.length] !== a0) continue;          // shared edge a0→a1 / a1→a0
+        const U = [...A.slice(0, ai + 1)];
+        for (let k = 2; k < B.length; k++) U.push(B[(bi + k) % B.length]);
+        U.push(...A.slice(ai + 1));
+        if (!convex(U)) continue;
+        parts[i] = U; parts.splice(j, 1); merged = true; break outer;
+      }
+    }
+  }
+  return parts;
+}
+/* Split S by convex CCW polygon T → { inside, outside[] }; a piece wholly outside or
+   inside isn't cut at all */
+function _splitByTri(S, T) {
+  const side = (a, c, q) => (c[0] - a[0]) * (q[1] - a[1]) - (c[1] - a[1]) * (q[0] - a[0]);
+  for (let e = 0; e < T.length; e++)
+    if (S.every(q => side(T[e], T[(e + 1) % T.length], q) <= 0)) return { inside: null, outside: [S] };
+  if (S.every(q => T.every((a, e) => side(a, T[(e + 1) % T.length], q) >= 0))) return { inside: S, outside: [] };
+  const outside = []; let rest = S;
+  for (let e = 0; e < T.length && rest.length >= 3; e++) {
+    const a = T[e], c = T[(e + 1) % T.length];
+    if (rest.every(q => side(a, c, q) >= 0)) continue;
+    const o = _clipHalf(rest, a, c, -1);
+    if (o.length >= 3 && Math.abs(_area2(o)) > 1e-22) outside.push(o);
+    rest = _clipHalf(rest, a, c, +1);
+  }
+  return { inside: rest.length >= 3 && Math.abs(_area2(rest)) > 1e-22 ? rest : null, outside };
+}
+function _cutNoseRegions(V_, F_, FC_, rb, N, nNose, ringVF, regions) {
+  const dT = 360 / N;
+  const sides = [], vid = new Map();   // a (vF, t) point's vertex, shared by its pieces
+  for (const { poly, col } of regions) {
+    for (const m of [false, true]) {                     // right, then the mirrored left
+      const P = poly.map(([vF, t]) => [vF, m ? 360 - t : t]);
+      for (const T of _convexParts(P)) sides.push({ T, col });
+    }
+  }
+  for (let ri = 0; ri < nNose - 1; ri++) {
+    const x0 = ringVF[ri], x1 = ringVF[ri + 1];
+    for (let si = 0; si < N; si++) {
+      const t0 = si * dT, t1 = t0 + dT;
+      const tris = sides.filter(({ T }) =>
+        Math.min(...T.map(p => p[0])) < x0 && Math.max(...T.map(p => p[0])) > x1 &&
+        Math.max(...T.map(p => p[1])) > t0 && Math.min(...T.map(p => p[1])) < t1);
+      if (!tris.length) continue;
+      const fi = ri * N + si, body = FC_[fi];
+      /* the cell in (vF, t), in the tube face's own vertex order */
+      let pieces = [{ P: [[x0, t0], [x0, t1], [x1, t1], [x1, t0]], col: null }];
+      for (const { T, col } of tris) {
+        const next = [];
+        for (const pc of pieces) {
+          if (pc.col != null) { next.push(pc); continue; }
+          const { inside, outside } = _splitByTri(pc.P, T);
+          if (inside) next.push({ P: inside, col });
+          for (const o of outside) next.push({ P: o, col: null });
+        }
+        pieces = next;
+      }
+      if (pieces.length === 1 && pieces[0].col == null) continue;   // touched only by bounding box
+      const A = V_[rb[ri] + si], B = V_[rb[ri] + (si + 1) % N], C = V_[rb[ri + 1] + (si + 1) % N], D = V_[rb[ri + 1] + si];
+      const map = ([x, t]) => {
+        const a = (x0 - x) / (x0 - x1), c = (t - t0) / dT;
+        return [0, 1, 2].map(k => (1 - a) * ((1 - c) * A[k] + c * B[k]) + a * ((1 - c) * D[k] + c * C[k]));
+      };
+      pieces.forEach((pc, k) => {
+        const idx = pc.P.map(q => {
+          const key = `${q[0].toPrecision(9)},${(q[1] % 360).toPrecision(9)}`;
+          if (!vid.has(key)) { vid.set(key, V_.length); V_.push(map(q)); }
+          return vid.get(key);
+        });
+        if (k === 0) { F_[fi] = idx; FC_[fi] = pc.col ?? body; }
+        else { F_.push(idx); FC_.push(pc.col ?? body); }
+      });
+    }
+  }
 }
 
 /** Monotone cubic interpolation (PCHIP, Fritsch–Carlson) through (xs, ys), xs
