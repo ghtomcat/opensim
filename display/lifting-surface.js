@@ -4,8 +4,10 @@
    cut at their hinge that turn about it.
 
    spec (NM, body frame: x forward, y right, z up)
-     stations  [{ y, le, te, z, t }]  root → tip: span position, leading and trailing
-               edge x, the chord line's height, the section's thickness. A vertical
+     stations  [{ y, le, te, z, t, cant }]  root → tip: span position, leading and
+               trailing edge x, the chord line's height, the section's thickness, and
+               the section's tilt about the chord line (degrees, + = tip up: a
+               winglet's; default 0, an upright section). A vertical
                surface (opts.vertical, the fin): [{ z, le, te, y, t }] — the span up z,
                the chord line off the centreline by y (default 0)
      surfaces  [{ name, from, to, hinge: [f0, f1] }]  a control surface over the span
@@ -34,7 +36,7 @@
    tip TE, tip hinge; up = +z, a fin's +y). Turn them with deflect().                 */
 
 /* the NACA 00xx half-thickness at chord fraction c for a section t thick, closed TE */
-const halfT = (c, t) => 5 * t * (0.2969 * Math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
+export const halfT = (c, t) => 5 * t * (0.2969 * Math.sqrt(c) - 0.1260 * c - 0.3516 * c * c + 0.2843 * c ** 3 - 0.1036 * c ** 4);
 
 /* chord points before the hinge (0 = LE … 1 = hinge) and after it (0 = hinge … 1 = TE) */
 const CHORD = {
@@ -53,12 +55,7 @@ export function buildLiftingSurface(spec, opts = {}) {
   const SI = vertical ? 2 : 1, TI = vertical ? 1 : 2;   // the span and thickness axes of a vertex
   const yR = st0[0].y, yT = st0[st0.length - 1].y;
 
-  /* the planform at span y, linear between stations, the end station's beyond them */
-  const at = y => {
-    let i = 0; while (i < st0.length - 2 && st0[i + 1].y < y) i++;
-    const a = st0[i], b = st0[i + 1], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
-    return { y, le: a.le + f * (b.le - a.le), te: a.te + f * (b.te - a.te), z: a.z + f * (b.z - a.z), t: a.t + f * (b.t - a.t) };
-  };
+  const at = y => planformAt(st0, y);
 
   /* the control surfaces: span clamped to the stations, hinge line x(y) through the ends */
   const surf = (spec.surfaces ?? []).map(s => {
@@ -107,8 +104,10 @@ export function buildLiftingSurface(spec, opts = {}) {
   for (const sg of mirror ? [1, -1] : [1]) {
     /* the section points of station p at chord index k: upper (+1) / lower (−1) */
     const pt = (p, k, ud) => {
-      const c = p.c[k], x = p.le - c * (p.le - p.te), th = p.z + ud * halfT(c, p.t);
-      return vertical ? [x, th, p.y] : [x, sg * p.y, th];
+      const c = p.c[k], x = p.le - c * (p.le - p.te), h = ud * halfT(c, p.t);
+      if (vertical) return [x, p.z + h, p.y];
+      const ca = p.cant * Math.PI / 180;   // the thickness tilted inboard as the section cants up
+      return [x, sg * (p.y - h * Math.sin(ca)), p.z + h * Math.cos(ca)];
     };
     const up = [], lo = [];              // fixed vertices [station][k]
     const mu = [], ml = [];              // moving vertices [station][k], k ≥ kh
@@ -195,14 +194,24 @@ export function buildLiftingSurface(spec, opts = {}) {
       }
     }
     /* the tip closed; outline edges: LE, TE (the moving TE where a surface is), tip */
-    const n = S.length - 1;
-    face([...up[n], ...lo[n].slice(1, K).reverse()], OUT);
+    const n = S.length - 1, cT = (vertical ? 0 : S[n].cant) * Math.PI / 180;
+    face([...up[n], ...lo[n].slice(1, K).reverse()], vertical ? OUT : [0, sg * Math.cos(cT), Math.sin(cT)]);
     const teAt = i => (S[i].surf ? mu[i][K] : up[i][K]);
     for (let i = 0; i < n; i++) E.push([up[i][0], up[i + 1][0]], [teAt(i), teAt(i + 1)]);
     for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
     outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]] });
   }
   return { V, F, FC, E, hinges, outline };
+}
+
+/** The planform at span y over stations [{ y, le, te, z, t, cant? }] (root → tip): linear
+    between stations, the end station's beyond them → { y, le, te, z, t, cant }. */
+export function planformAt(stations, y) {
+  const st = stations;
+  let i = 0; while (i < st.length - 2 && st[i + 1].y < y) i++;
+  const a = st[i], b = st[i + 1], f = Math.max(0, Math.min(1, (y - a.y) / (b.y - a.y)));
+  const L = k => (a[k] ?? 0) + f * ((b[k] ?? 0) - (a[k] ?? 0));
+  return { y, le: L('le'), te: L('te'), z: L('z'), t: L('t'), cant: L('cant') };
 }
 
 /* p turned by angle (rad) about the axis a → b (right-handed) */
