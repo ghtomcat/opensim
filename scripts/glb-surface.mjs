@@ -32,8 +32,12 @@
    --wing reads the surface as the converter wrote it, ring by ring in the file's vertex
    order (scripts/glb-read.mjs readGlbRings), so a section turned up out of the span (a
    winglet's) is still one section; rings that are no wing section (the flap-track
-   fairings' cross-sections: no chord) and repeats (the tip cap) are left out. No
-   control surfaces yet: the wing's are measured in their own steps.
+   fairings' cross-sections: no chord) and repeats (the tip cap) are left out. The
+   ailerons from the panel lines: the chordwise lines that run to the trailing edge cut
+   the trailing edge into ailerons (neighbours share a cut), and one straight hinge is
+   fitted through the spanwise lines aft of mid-chord between them — the same line for
+   neighbours, so they meet at one hinge point. The flaps, spoilers and slats are
+   measured in their own steps.
 
    GLB convention: metres, y up, nose +z, x span (the right side at x < 0).            */
 
@@ -265,8 +269,65 @@ function measureWing() {
   let A = rows[0].s * (rows[0].le - rows[0].te);
   for (let i = 1; i < rows.length; i++) A += (rows[i].s - rows[i - 1].s) * ((rows[i].le - rows[i].te) + (rows[i - 1].le - rows[i - 1].te)) / 2;
   console.log(`  span ${(2 * rows.at(-1).s).toFixed(2)} m, area ${(2 * A).toFixed(1)} m² (root chord carried to the centreline)`);
+  const ail = measureAilerons(rows);
+  for (const a of ail.surfaces) console.log(`  ${a.name}: ${a._s[0].toFixed(2)} → ${a._s[1].toFixed(2)} m out, hinge at ` +
+    `${(a.hinge[0] * 100).toFixed(1)}% → ${(a.hinge[1] * 100).toFixed(1)}% chord`);
+  if (ail.surfaces.length) console.log(`  aileron hinge swept ${ail.sweep.toFixed(1)}°, straight within ${(ail.resid * 100).toFixed(1)} cm (line width included)`);
+  else console.log('  no trailing-edge cuts in the panel lines: no ailerons');
   console.log(JSON.stringify({
     stations: st.map(r => ({ y: n7(r.s / NM), le: n7(vF(r.le)), te: n7(vF(r.te)), z: n7((r.z - axis) / NM), t: n7(r.t / NM),
                              ...(r.cant ? { cant: +r.cant.toFixed(2) } : {}) })),
+    surfaces: ail.surfaces.map(a => ({ name: a.name, kind: 'aileron', from: n7(a._s[0] / NM), to: n7(a._s[1] / NM),
+                                       hinge: a.hinge.map(f => +f.toFixed(4)) })),
   }));
+}
+
+/* The ailerons from the panel lines on the wing's upper surface: rows the wing's
+   sections (span s, GLB z of LE/TE, chord-line height z) */
+function measureAilerons(rows) {
+  const flat = rows.filter(r => !r.cant);
+  const at = s => {
+    let i = 0; while (i < flat.length - 2 && flat[i + 1].s < s) i++;
+    const a = flat[i], b = flat[i + 1], f = Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s)));
+    return { le: a.le + f * (b.le - a.le), te: a.te + f * (b.te - a.te), z: a.z + f * (b.z - a.z) };
+  };
+  const frac = (s, z) => { const p = at(s); return (p.le - z) / (p.le - p.te); };
+  const side = Math.sign(readGlbRings(glbPath, MESH)[0][0][0]) || -1;
+  const s0 = flat[0].s, s1 = flat.at(-1).s;
+  /* the lines on this wing: on its side, within its span, chord and thickness */
+  const lines = readGlbTriangles(glbPath, LINES).filter(t => [0, 3, 6].every(k => {
+    const x = t[k], s = Math.abs(x);
+    if (Math.sign(x) !== side || s < s0 || s > s1) return false;
+    const p = at(s);
+    return t[k + 2] < p.le + 0.1 && t[k + 2] > p.te - 0.1 && Math.abs(t[k + 1] - p.z) < 1.2;
+  }));
+  const key = (t, k) => `${t[k].toFixed(4)},${t[k + 1].toFixed(4)},${t[k + 2].toFixed(4)}`;
+  const par = new Map();
+  const root = k => { while (par.get(k) !== k) { par.set(k, par.get(par.get(k))); k = par.get(k); } return k; };
+  const tk = lines.map(t => [0, 3, 6].map(k => { const q = key(t, k); if (!par.has(q)) par.set(q, q); return q; }));
+  for (const [a, b, c] of tk) { par.set(root(b), root(a)); par.set(root(c), root(a)); }
+  const pieces = new Map();
+  lines.forEach((t, i) => { const r = root(tk[i][0]); if (!pieces.has(r)) pieces.set(r, []); pieces.get(r).push(t); });
+  const span = [], cuts = [];
+  for (const ts of pieces.values()) {
+    const V = ts.flatMap(t => [0, 3, 6].map(k => [Math.abs(t[k]), t[k + 2]]));   // [s, GLB z]
+    const sa = Math.min(...V.map(v => v[0])), sb = Math.max(...V.map(v => v[0]));
+    const za = Math.min(...V.map(v => v[1])), zb = Math.max(...V.map(v => v[1]));
+    if (sb - sa > zb - za) span.push({ sa, sb, V, f: V.reduce((q, v) => q + frac(v[0], v[1]), 0) / V.length });
+    else if (frac(V.find(v => v[1] === za)[0], za) > 0.97) cuts.push(V.reduce((q, v) => q + v[0], 0) / V.length);
+  }
+  /* the trailing-edge cuts, a doubled line counted once */
+  cuts.sort((a, b) => a - b);
+  const te = cuts.filter((c, i) => i === 0 || c - cuts[i - 1] > 0.1);
+  if (te.length < 2) return { surfaces: [] };
+  /* one hinge through the spanwise lines aft of mid-chord between the outer cuts */
+  const run = span.filter(p => p.f > 0.5 && p.sa > te[0] - 0.1 && p.sb < te.at(-1) + 0.1).flatMap(p => p.V);
+  const n = run.length, ms = run.reduce((q, v) => q + v[0], 0) / n, mz = run.reduce((q, v) => q + v[1], 0) / n;
+  const b = run.reduce((q, v) => q + (v[0] - ms) * (v[1] - mz), 0) / run.reduce((q, v) => q + (v[0] - ms) ** 2, 0);
+  const a = mz - b * ms;
+  const resid = Math.max(...run.map(v => Math.abs(v[1] - (a + b * v[0]))));
+  const names = te.length === 2 ? ['aileron'] : te.length === 3 ? ['aileron-in', 'aileron-out'] : te.slice(1).map((_, i) => `aileron-${i + 1}`);
+  const surfaces = te.slice(1).map((c, i) => ({ name: names[i], _s: [te[i], c],
+    hinge: [frac(te[i], a + b * te[i]), frac(c, a + b * c)] }));
+  return { surfaces, resid, sweep: Math.atan(Math.abs(b)) * 180 / Math.PI };
 }
