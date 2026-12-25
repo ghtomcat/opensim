@@ -222,6 +222,10 @@ export const aircraft = object(
     render: str, chaseCamOrbit: open, nose: open, wing: open, geometry: open, gear: open, doors: open,
     cabinWindows: open, overwingExits: open, windowGaps: open, windowGapSize: open, windowEndX: open,
     windowsToEngineLip: open, flapTracks: open, bellyFairing: open, cheatline: open, dorsalFillet: open,
+    /* the pylon, measured (scripts/glb-engine.mjs): lines in metres in the engine's frame — x aft of the
+       lip, z above its axis — lofted per engine by display/outside-wb.js; absent → the drawn stand-in */
+    pylon: object({ top: arrayOf(arrayOf(num)), bottom: arrayOf(arrayOf(num)), halfWidth: arrayOf(arrayOf(num)) },
+                  { required: ['top', 'bottom', 'halfWidth'], doc: { source: str } }),
     vstab: open, hstab: open, winglet: oneOf('none', 'classic', 'blended', 'split'), wingletGeom: open, wingletSplit: open,
     livery: open, propplane: open, rocketGeometry: open,
     rotaryEngine: object(

@@ -3,7 +3,7 @@
 import { buildTube, buildWingSurface, computeFaceNormals } from './outside-shared.js';
 import { buildLiftingSurface, rotate } from './lifting-surface.js';
 import { wingPlanform } from './wing-planform.js';
-import { nacelleLines } from './nacelle.js';
+import { nacelleLines, radiusAt } from './nacelle.js';
 
 export const _r   = 0.0025;        // fuselage radius
 export const _nr1 = _r * 0.3827;  // nose/tail ring radii (sin π/8, π/4, 3π/8)
@@ -977,6 +977,34 @@ export function _buildWB(np, opts = {}) {
       F_.push(cap(fd, ys > 0, NL)); FC_.push(10);
       F_.push(cap(fd, ys < 0, NL)); FC_.push(10);
     }
+    /* a measured pylon (aircraft.pylon — scripts/glb-engine.mjs): lofted through the stations of its
+       top, bottom and half-width lines (metres, x aft of the lip, z above the engine's axis) — a box
+       section, its corners chamfered in the fine build; both ends capped */
+    const _py = np.pylon;
+    for (const _ec of _py ? _engCfg : []) {
+      const { yc, ys, xs: _xs } = _ec, zc = _ec.ez, x0 = _xs[0], M = 1 / 1852;
+      const xsP = [...new Set([..._py.top, ..._py.bottom, ..._py.halfWidth].map(p => p[0]))].sort((a, b) => a - b);
+      const rings = xsP.map(x => {
+        const hw = radiusAt(_py.halfWidth, x) * M, zt = zc + radiusAt(_py.top, x) * M, zb = zc + radiusAt(_py.bottom, x) * M;
+        const X = x0 - x * M, Y = s => yc + s * hw * ys, r0 = V_.length;
+        if (opts.fineSurfaces) {   // chamfered: top → +y side → bottom → −y side, as the nacelle's rings run
+          const c = Math.min(hw * 0.45, (zt - zb) * 0.25), cy = c / Math.max(hw, 1e-12);
+          V_.push([X, Y(1 - cy), zt], [X, Y(1), zt - c], [X, Y(1), zb + c], [X, Y(1 - cy), zb],
+                  [X, Y(cy - 1), zb], [X, Y(-1), zb + c], [X, Y(-1), zt - c], [X, Y(cy - 1), zt]);
+        } else V_.push([X, Y(1), zt], [X, Y(1), zb], [X, Y(-1), zb], [X, Y(-1), zt]);
+        return r0;
+      });
+      const NP = opts.fineSurfaces ? 8 : 4;
+      for (let i = 1; i < rings.length; i++) {
+        const a = rings[i - 1], nb = rings[i];
+        for (let k = 0; k < NP; k++) {
+          const kj = (k + 1) % NP;
+          F_.push(ys > 0 ? [a+k, a+kj, nb+kj, nb+k] : [a+k, nb+k, nb+kj, a+kj]); FC_.push(0);
+        }
+      }
+      F_.push(cap(rings[0], ys > 0, NP)); FC_.push(0);
+      F_.push(cap(rings.at(-1), ys < 0, NP)); FC_.push(0);
+    }
     for (const _ec of _nac ? [] : _engCfg) {
       const { yc, ys, xs: _xs } = _ec, _ecz = _ec.ez;
       const rbHi = [];
@@ -1122,7 +1150,7 @@ export function _buildWB(np, opts = {}) {
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
     ey2: np.ey2, er: np.er, erc: np.erc, pz: np.pz, exOff, eLen, efr,
     eApos: eA, eBpos: eB, eCpos: eC, eDpos: eD, eEpos: eE, coreNozzle: _nac ? _nac.coreNozzle : np.coreNozzle,
-    nacelle: _nac, fanScale: _nac?.fanScale,
+    nacelle: _nac, fanScale: _nac?.fanScale, pylonBuilt: !!np.pylon,
     anim: { r_rt, r_hs, r_ail, r_sp_rt, r_sp_hs, surfaces } };
 }
 
@@ -1268,6 +1296,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     cowlTopToWingTop:  jGeo.cowlTopToWingTop  ?? baseNp.cowlTopToWingTop,
     chevronDepth:      jGeo.chevronDepth      ?? baseNp.chevronDepth,
     nacelle:       aircraft.engine?.nacelle ?? baseNp.nacelle,   // the engine model's shape (display/nacelle.js)
+    pylon:         aircraft.pylon ?? baseNp.pylon,               // the airframe's, measured (scripts/glb-engine.mjs)
     bellyFairing:  aircraft.bellyFairing ?? baseNp.bellyFairing,
   };
 }

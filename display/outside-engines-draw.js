@@ -284,7 +284,7 @@ export function drawEnginePylons(rc) {
      Bottom edge saddles onto the nacelle top (ez + nacelle radius along the chord),
      top edge fairs into the wing underside; forward of the wing LE the strut tapers
      down to a nose on the cowl. Thin thickness in y. Debug-blue for now. */
-  if (_wbGeo && !wingView) {
+  if (_wbGeo && !wingView && !_wbGeo.pylonBuilt) {   // a measured pylon is built into the geometry (outside-wb.js)
     const _pR   = _wbGeo.r ?? _r;
     const _pWR  = _pR * 0.7071;
     const _pW   = _wbGeo.wing ?? _WB_WING_DEFAULT;
