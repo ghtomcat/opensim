@@ -41,7 +41,8 @@
      col     colour slot of the surface                               default 3
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
-   points; hinges [{ name, kind?, side, a, b, idx, rim, chord }]: the axis a → b (a positive turn
+   points, and root { up, lo }: the root section's points LE → TE (seated, as built);
+   hinges [{ name, kind?, side, a, b, idx, rim, chord }]: the axis a → b (a positive turn
    about it moves the trailing edge down — a fin's to the left, −y), the vertices that
    turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
    tip TE, tip hinge; up = +z, a fin's +y; not on the bay's pieces); chord: hinge → TE
@@ -248,7 +249,8 @@ export function buildLiftingSurface(spec, opts = {}) {
     }
     if (bayFlaps.length) flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings: spec.fairings ?? [], fine, col });
     for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
-    outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]] });
+    outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]],
+      root: { up: up[0].map(i => V[i].slice()), lo: lo[0].map(i => V[i].slice()) } });
   }
   return { V, F, FC, E, hinges, outline };
 }

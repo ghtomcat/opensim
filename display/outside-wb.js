@@ -1195,12 +1195,13 @@ export function _buildWB(np, opts = {}) {
      winglet's (9). Its control surfaces (the ailerons so far) join geo.anim.surfaces. The livery's winglet anchors (b+118/147/
      101/100 R, b+122/151/103/102 L: root LE, root TE, tip TE, tip LE) move onto the
      winglet's upright part: from its first station canted 45° or more to the tip. */
-  let wingFaces = null;
+  let wingFaces = null, _wingRoot = null;
   if (_wPl) {
     const ls = buildLiftingSurface({ stations: np.wing.stations, surfaces: np.wing.surfaces, fairings: np.wing.fairings }, { fine: !!opts.fineSurfaces, col: 1,
       seat: _tailData ? _fusHalfW : null });
     const f0 = F_.length;
     _addSurface(ls);
+    _wingRoot = _tailData ? ls.outline.find(o => o.side === 1)?.root : null;
     _wingFairings(np.wing, _wPl, V_, F_, FC_, surfaces);   // the flap-track pods, part of the wing
     wingFaces = [f0, F_.length];
     for (let i = f0; i < F_.length; i++)
@@ -1226,13 +1227,20 @@ export function _buildWB(np, opts = {}) {
   const _doorIn = opts.cabinCuts && _cd?.at?.length ? _cabinWindowRegions({ ..._cd, outline: _shrink(_cd.outline, _cd.seam ?? 0) }, _allRings) : [];
   const _doorOut = opts.cabinCuts && _cd?.at?.length ? _cabinWindowRegions(_cd, _allRings) : [];
   const cabinDoor = _cd?.at?.length ? _cabinWindowSpots(_cd, _allRings) : null;
-  if (np.profileWindows?.length || np.profileMask?.length || _cabin.length || _doorOut.length)
+  /* The wing root's footprint, cut out of the skin (CUT): the fuselage faces the wing passes
+     through split into the pieces above and below it, so nothing of the fuselage lies inside
+     the wing — the canvas has no depth buffer. The root section as seated, in (vF, the angle
+     from the top toward +y about the ring's centre). */
+  const _rootCut = _wingRoot ? [{ col: CUT, poly: [..._wingRoot.up, ..._wingRoot.lo.slice(1, -1).reverse()]
+    .map(([x, y, z]) => [x, Math.atan2(y, z - _fusAt(x).cz) * 180 / Math.PI]) }] : [];
+  if (np.profileWindows?.length || np.profileMask?.length || _cabin.length || _doorOut.length || _rootCut.length)
     _cutSkinRegions(V_, F_, FC_, rb, N, _allRings.map(g => g.vF), [
       ...(np.profileWindows ?? []).map(poly => ({ poly, col: 8 })),   // glass first: it wins
       ..._cabin.map(poly => ({ poly, col: 8 })),
       ..._doorIn.map(poly => ({ poly, col: SKIN })),                  // the door panel, then its seam
       ..._doorOut.map(poly => ({ poly, col: 18 })),
       ...(np.profileMask ? [{ poly: np.profileMask, col: 5 }] : []),  // the surround
+      ..._rootCut,                                                     // where the wing is
     ]);
 
   return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, ey: np.ey, ez, wing: w, wzShift,
@@ -1476,6 +1484,7 @@ function _splitByTri(S, T) {
    cells are): its upper half-ellipse gives the centre's angle and the arc length per
    degree there, so the outline keeps its size on the skin wherever the fuselage narrows. */
 const SKIN = -1;   // a region colour: the piece is claimed but keeps the cell's colour
+const CUT = -2;    // a region colour: the piece is cut away (the wing root's footprint)
 /* An outline pulled in by `by` on every side (its box shrunk about the centre) — the
    inner edge of a door's seam */
 function _shrink(outline, by) {
@@ -1546,7 +1555,10 @@ function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {
         const a = (x0 - x) / (x0 - x1), c = (t - t0) / dT;
         return [0, 1, 2].map(k => (1 - a) * ((1 - c) * A[k] + c * B[k]) + a * ((1 - c) * D[k] + c * C[k]));
       };
-      pieces.forEach((pc, k) => {
+      /* CUT pieces are left out; a cell cut away whole keeps its slot as a zero-area face */
+      const kept = pieces.filter(pc => pc.col !== CUT);
+      if (!kept.length) { F_[fi] = [rb[ri] + si, rb[ri] + si, rb[ri] + si]; continue; }
+      kept.forEach((pc, k) => {
         const idx = pc.P.map(q => {
           const key = `${q[0].toPrecision(9)},${(q[1] % 360).toPrecision(9)}`;
           if (!vid.has(key)) { vid.set(key, V_.length); V_.push(map(q)); }

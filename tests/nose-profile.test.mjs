@@ -67,6 +67,7 @@ test('profile windows: glass faces cut into the skin, both sides, no area lost o
   const win = [[tipX - m(2.0), 20], [tipX - m(3.4), 20], [tipX - m(3.4), 60], [tipX - m(2.0), 50]];
   const build = windows => {
     const a = structuredClone(ac); delete a.nose.cockpitPanels; delete a.nose.cockpitMask; delete a.geometry.cabinWindows;
+    delete a.wing.stations;   // the nose alone: no wing-root cut in the skin
     a.nose.profile = { stations, ...(windows ? { windows } : {}) };
     return _buildWB(_acGeoFromJson(a, _WB_NP.default));
   };

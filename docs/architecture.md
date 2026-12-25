@@ -514,9 +514,18 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    at each of the tube's sides the ring takes the larger of the fuselage and the fairing,
    along the side's own direction from the ring's centre. The rings carry the fuselage's
    ellipse as before (the windows, doors and `_fusAt` read it); `_fusHalfW` (where the
-   stabiliser seats) takes the larger too. The wing in the station form does not seat on
-   it yet: its root station (y 2.0 m) lies inside the fuselage — part of the remaining
-   wing/fuselage sort pairs. The legacy lobe (`fromX`/`toX`/`maxWidth`/`maxDepth`) stays
+   stabiliser and the wing root seat) takes the larger too: the lifting-surface builder's
+   `seat` slides each root point along the wing onto it, so the A350's root — its data
+   station at y 2.0 m — sits on the fairing wall at 2.8–3.0 m.
+   **The wing root is cut out of the skin (2026-12-25).** Seated is not enough: a tube
+   facet on the fairing wall runs from ~1.25 to ~2.9 m below the axis, and the root (~0.7
+   to ~2.4 m below) passes through it, so part of the facet lies inside the wing and its
+   mean depth often beats the wing face beside it. The root section as seated
+   (`outline[].root` from `buildLiftingSurface`) becomes a region of `_cutSkinRegions` in
+   (vF, angle from the top) with colour `CUT`: the pieces inside are left out, those above
+   and below stay (a cell cut away whole keeps its slot as a zero-area face, so no index
+   moves). The root never moves — the inner flap starts outboard of it (3.15 m). The
+   fuselage/wing pairs went from 7–474 px per view to none. The legacy lobe (`fromX`/`toX`/`maxWidth`/`maxDepth`) stays
    for aircraft without stations; the A350 keeps those four numbers for the gear alone
    (`bodyLowerZ` in `display/belly-fairing.js`, shared by the gear's doors, mesh and
    height): outboard of the lobe they clamp to a height that stands in for the wing's
