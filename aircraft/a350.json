@@ -385,7 +385,7 @@
       "len": 0.001279698,
       "tireR": 0.0003185745,
       "hubR": 0.000231,
-      "strutR": 9e-05,
+      "strutR": 5.93952e-05, "strutRSource": "the upper cylinder's radius: the DWG side view, its edges about 220 mm apart (the lower part 176 mm)",
       "tireW": 0.000237581,
       "wheelSpacing": 0.0004319654
     },
@@ -393,7 +393,7 @@
       "tireR": 0.0003887689,
       "len": 0.001935745140388769,
       "axles": 2,
-      "strutR": 0.000162,
+      "strutR": 0.0001044816, "strutRSource": "the upper cylinder's radius: the DWG front view, its edges 387 mm apart (the piston 331 mm)",
       "x": -0.0052169296,
       "y": 0.002867171,
       "tireW": 0.0002861771,

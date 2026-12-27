@@ -450,7 +450,9 @@ export function drawLandingGear(rc) {
   const _mrU   = _gC.main?.strutR ?? _mTR * 0.266;
   const _mrL   = _mrU * 0.676;   // polished lower piston (slides inside the cylinder)
   const _mrC   = _mrU * 1.41;    // gland-nut collar (fatter band)
-  const _bossR = _mrU * 1.765, _bossH = _mrU * 1.294;   // side-stay pivot lugs
+  /* side-stay pivot lugs: the pin eyes in the A350 DWG's front view are about 130 mm across
+     (radius ≈ 0.35 × the strut's 193 mm), the clevis about 230 mm wide */
+  const _bossR = _mrU * 0.35, _bossH = _mrU * 0.6;
   /* Lower body-surface z at station x, lateral y — the belly-fairing super-ellipse
      lobe where x falls inside the fairing span, else the bare fuselage circle.
      Mirrors the fairing math in outside-wb.js so the gear bay doors hug the skin. */
@@ -636,7 +638,7 @@ export function drawLandingGear(rc) {
       /* Nose-strut attachment boss — real 3-D lateral pivot lug at the rod hinge
          (lighter than the main-gear lugs, same treatment). */
       pushTube3D(faces, [_nHinge[0], _nHinge[1]+_nrU*1.15, _nHinge[2]], [_nHinge[0], _nHinge[1]-_nrU*1.15, _nHinge[2]],
-                 _nrU*1.5, _nrU*1.5, [120, 132, 150], project, rotateNormal, litBr, 8, 0.24, true);
+                 _nrU*0.6, _nrU*0.6, [120, 132, 150], project, rotateNormal, litBr, 8, 0.24, true);
       /* Main struts — real 3-D oleo shock: dark upper cylinder, gland-nut collar at
          its base where the polished silver lower piston slides out, plus the two
          load-bearing side-stay attachment bosses (big lateral pivot lugs). */
@@ -664,7 +666,7 @@ export function drawLandingGear(rc) {
          pin joint). pushTube3D builds from the live points, so the braces flex as the
          leg swings inboard. */
       const _srR = _mrU * 0.42;                     // brace rod radius
-      const _jR  = _mrU * 0.72, _jH = _mrU * 0.50;  // pivot-joint boss
+      const _jR  = _mrU * 0.30, _jH = _mrU * 0.30;  // pivot-joint boss (the DWG's knuckle pins, ~115 mm across)
       const _ROD = [120, 132, 150], _JNT = [142, 152, 168];
       /* Side-stay upper ends attach to the WING gear well, not the belly. Seat them on the
          wing lower surface (same root→break→tip interpolation the flap-track fairings use)
