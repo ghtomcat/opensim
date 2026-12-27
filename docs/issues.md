@@ -525,6 +525,11 @@ for (let t = dt; t <= 900; t += dt) { window.simStep(1, dt); const s = window.si
 ### DB 601 engine-off tests use an airborne mission
 *`tests/db601-sound.spec.js`* — "starts in off state" and "lader gain is zero at engine off" load Wolfskopf, which starts at 2 000 ft with the engine running. Use a ground start (`hahnweide-1944`).
 
+### The sort test's A350 ground-spoilers side view varies between runs
+*Found 2026-12-27 (the gear-door seams) · `tests/sort-order.test.mjs`, `tests/sort-order.baseline.json`*
+
+**Symptom.** `node --test tests/sort-order.test.mjs` fails on `a350 · ground spoilers · side`: 0.253 % in some runs, 0.261 % in others (fuselage>tail 16, wing>wing 13–14, flap-track pods>wing 1), against the limit 0.219 % recorded on 2026-12-27 with the nose view (7e38a06), when it passed. The same code gives different numbers from one run to the next. **Reproduce.** Run the test a few times: `for i in 1 2 3; do node --test tests/sort-order.test.mjs 2>&1 | grep -oE "ground spoilers · side: [0-9.]+ %"; done`. **Cause (not found).** It fails the same way at HEAD without the gear-door change (checked with the changes stashed) — so it is not from the seams. The scene is set by the test (`speedBrake: 2, wow: true, groundRollT: 5`, `time: 0`, noon), and the spoiler deflection from `groundRollT` is deterministic; something else in the scene varies between runs — suspects: state carried over from the scenes rendered before it, or a wall-clock input (the outside view reads `performance.now()` / `Date.now()` in places). **Fix.** Find the varying input and fix it in the test (or the renderer), then re-record the A350 limits. **Done when.** Repeated runs give the same numbers and the test passes. **Affects.** `node --test tests/*.test.mjs` shows 1 failure (576 pass) until fixed.
+
 ---
 
 ## Mission loading
