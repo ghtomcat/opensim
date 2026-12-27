@@ -603,9 +603,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    nose tyre's sweeps are circles about the trunnion — 2.85 m below the axis, 0.15 m
    inside the keel, 2.37 m above the axle with weight on wheels (2.81 m fully extended),
    a turn of 111°; the mains' stowed axle (upright, the wheels stacked) about 3.2 m above
-   the ground gives their turn, 73°, with the leg's top and length as they are — the
-   stowed axle 1.88 m out, inside the belly bay. The main trunnion's depth is not on the
-   page. Before, the axle slid on a straight line and the leg shortened on the way.
+   the ground gives their turn. The main leg's top is its trunnion too,
+   `gear.main.trunnionZ` (else the lower skin, `mainLegTopZ` in display/belly-fairing.js,
+   which the gear mesh and the body's height on its wheels read as well): the depth is not
+   on the page, but the stowed leg and its big door must lie inside the wing and fairing
+   (the AC doc's back view), and 0.95 m below the axis makes trunnion → axle 4.08 m, the
+   DWG's extended leg from the wing's underside to the bogie (4.10 m); the axle stays
+   where it was. Its turn then 68°, the stowed axle 1.53 m out, 2.48 m below the axis.
+   Before, the axle slid on a straight line and the leg shortened on the way.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder

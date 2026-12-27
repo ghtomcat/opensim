@@ -23,8 +23,8 @@ test('the A350: two nose tyres and two four-wheel bogies, at the measured statio
   const right = main.filter(t => t.c[1] > 0).map(t => t.c[1]);
   near((Math.max(...right) - Math.min(...right)) * NM, g.main.wheelSpacing * NM, 1e-6, 'main wheels apart');
   near((Math.max(...right) + Math.min(...right)) / 2, g.main.y, 1e-12, 'the leg out on main.y');
-  /* the main axle a leg length below the belly at the station */
-  near(main[0].c[2], bodyLowerZ(a350, r, g.main.x, g.main.y) - g.main.len, 1e-12, 'axle height');
+  /* the main axle a leg length below the leg's top (its trunnion, else the belly at the station) */
+  near(main[0].c[2], (g.main.trunnionZ ?? bodyLowerZ(a350, r, g.main.x, g.main.y)) - g.main.len, 1e-12, 'axle height');
 });
 
 test('a sound mesh: finite vertices, faces of valid indices, a colour each', () => {

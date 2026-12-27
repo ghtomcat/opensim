@@ -15,7 +15,7 @@
    axleSpacing apart) of two tyres each (wheelSpacing apart).
    ═══════════════════════════════════════════════════════════════ */
 
-import { bodyLowerZ } from './belly-fairing.js';
+import { bodyLowerZ, mainLegTopZ } from './belly-fairing.js';
 
 const TYRE = [40, 45, 55], HUB = [176, 183, 196];
 const STRUT = [70, 80, 96], PISTON = [200, 212, 226], COLLAR = [50, 58, 72];
@@ -89,7 +89,7 @@ export function buildGearMesh(ac, r, { sides = 16 } = {}) {
   pair(nFoot, nTR, g.nose?.hubR, { spacing: g.nose?.wheelSpacing, width: g.nose?.tireW });
 
   for (const s of [1, -1]) {
-    const top = [mx, s * my, bodyLowerZ(ac, r, mx, s * my)], foot = [mx, s * my, top[2] - ml];
+    const top = [mx, s * my, mainLegTopZ(ac, r, mx, s * my)], foot = [mx, s * my, top[2] - ml];
     leg(top, foot, rU);
     const lay = { spacing: g.main?.wheelSpacing, width: g.main?.tireW };
     for (let k = 0; k < axles; k++) pair([foot[0] + (k - (axles - 1) / 2) * pitch, foot[1], foot[2]], mTR, g.main?.hubR, lay);

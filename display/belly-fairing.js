@@ -119,6 +119,11 @@ function legacyLowerZ(bf, r, x, y) {
     stands in for the wing's underside the main gear really hangs from — the A350 keeps
     them for the gear alone until the gear moves onto the wing (docs/issues.md). Otherwise
     the stations: the lobe, and its wall height outboard of it. */
+/* The main leg's top (its trunnion) at (x, y): gear.main.trunnionZ where measured, else the
+   lower skin there (the legacy seat). The leg's length runs from it to the axle. */
+export function mainLegTopZ(ac, r, x, y) {
+  return ac?.gear?.main?.trunnionZ ?? bodyLowerZ(ac, r, x, y);
+}
 export function bodyLowerZ(ac, r, x, y) {
   let z = -Math.sqrt(Math.max(0, r * r - y * y));
   const bf = ac?.bellyFairing;

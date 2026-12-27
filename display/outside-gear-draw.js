@@ -2,7 +2,7 @@
    real-3-D), axle pairs, lit 3-D tubes, strut/actuator rods. Extracted from
    outside.js; pure functions over the caller's project / rotateNormal / litBr
    closures and the painter's faces list. */
-import { bodyLowerZ, fairingHalfWidth } from './belly-fairing.js';
+import { bodyLowerZ, fairingHalfWidth, mainLegTopZ } from './belly-fairing.js';
 import { S } from '../core/state.js';
 import { leafOpen, legTravel } from '../core/gear.js';
 import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
@@ -491,8 +491,8 @@ export function drawLandingGear(rc) {
     }});
   };
   /* Down (extended) positions; struts retract toward the belly as gearP → 0. */
-  const _mStrZ =  _bodyLowerZ(_gMx,  _gMy);
-  const _mStrZn = _bodyLowerZ(_gMx, -_gMy);
+  const _mStrZ =  mainLegTopZ(S.aircraft, _gwR, _gMx,  _gMy);   // the main legs' tops: their trunnions
+  const _mStrZn = mainLegTopZ(S.aircraft, _gwR, _gMx, -_gMy);
   const _gvDn = [
     [_gNx, 0,     _gNz],     [_gNx, 0,     _gNz - _gNl],
     [_gMx,  _gMy, _mStrZ],   [_gMx,  _gMy, _mStrZ  - _gMl],

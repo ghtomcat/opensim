@@ -4,7 +4,7 @@
    Aircraft = flat-shaded 3-D wireframe (painter's algorithm).
    ═══════════════════════════════════════════════════════════════ */
 
-import { bodyLowerZ } from './belly-fairing.js';
+import { bodyLowerZ, mainLegTopZ } from './belly-fairing.js';
 import { S } from '../core/state.js';
 import { throttleFrac } from '../core/engine.js';
 import { registerActions, observeKeys } from '../core/keymap.js';
@@ -320,7 +320,7 @@ function _bodyCentreFt() {                               // fuselage centre abov
   const gMx = _g.main?.x ?? -0.001, gMy = _g.main?.y ?? 0.0020;
   const _ml = _g.main?.len ?? 0.0032;
   const _mt = _g.main?.tireR ?? rr * 0.16;
-  const bz = bodyLowerZ(S.aircraft, rr, gMx, gMy);   // the fuselage, or the belly fairing below it
+  const bz = mainLegTopZ(S.aircraft, rr, gMx, gMy);   // the main leg's top: its trunnion, else the skin below it
   return (Math.abs(bz) + _ml + _mt) / FT_NM;
 }
 function _groundOffsetFt() {                             // fuselage centre above the wheels (S.alt tracks the wheels)

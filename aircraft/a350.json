@@ -389,9 +389,9 @@
       "tireW": 0.000237581,
       "wheelSpacing": 0.0004319654
     },
-    "main": { "retractDeg": 73, "retractSource": "the turn inboard from down to stowed: AC doc 2-9-1 p7, the stowed axle (upright, the wheels stacked) about 3.2 m above the ground, with this leg's top and length; stowed axle 1.88 m from the centreline, inside the belly bay",
+    "main": { "retractDeg": 68, "retractSource": "the turn inboard from down to stowed: AC doc 2-9-1 p7, the stowed axle (upright, the wheels stacked) about 3.2 m above the ground (2.5 m below the axis), from this trunnion and leg length", "trunnionZ": -0.000512959, "trunnionSource": "the main leg's trunnion, inside the wing: the stowed leg must lie inside the wing and fairing (the AC doc's back view; the stowed big leg door), and trunnion \u2192 axle then matches the DWG's extended leg, wing underside \u2192 bogie 4.10 m; len = trunnion to axle with weight on wheels, the axle where it was (5.03 m below the axis)",
       "tireR": 0.0003887689,
-      "len": 0.001935745140388769,
+      "len": 0.002203024,
       "axles": 2,
       "strutR": 0.0001044816, "strutRSource": "the upper cylinder's radius: the DWG front view, its edges 387 mm apart (the piston 331 mm)",
       "x": -0.0052169296,
