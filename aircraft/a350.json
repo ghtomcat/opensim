@@ -380,16 +380,16 @@
     }
   },
   "gear": {
-    "nose": {
+    "nose": { "retractDeg": 111, "retractSource": "the turn forward from down to stowed: AC doc 2-9-1 p7 (retraction pits), the stowed tyre on the sweep circles about the trunnion", "trunnionZ": -0.001537797, "trunnionSource": "the nose leg's trunnion: AC doc 2-9-1 p7, the centre of the tyre's sweep circles (both edges, 3 px), 2.93 m above the ground with weight on wheels; the ground 5.775 m below the axis (AC doc 10-0-0 p30 door sills); len = trunnion to axle with weight on wheels, 2.37 m (fully extended 2.81)",
       "x": 0.010309528,
-      "len": 0.0012859519438444924,
+      "len": 0.001279698,
       "tireR": 0.0003185745,
       "hubR": 0.000231,
       "strutR": 9e-05,
       "tireW": 0.000237581,
       "wheelSpacing": 0.0004319654
     },
-    "main": {
+    "main": { "retractDeg": 73, "retractSource": "the turn inboard from down to stowed: AC doc 2-9-1 p7, the stowed axle (upright, the wheels stacked) about 3.2 m above the ground, with this leg's top and length; stowed axle 1.88 m from the centreline, inside the belly bay",
       "tireR": 0.0003887689,
       "len": 0.001935745140388769,
       "axles": 2,

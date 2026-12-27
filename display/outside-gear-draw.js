@@ -430,6 +430,7 @@ export function drawLandingGear(rc) {
   if (!isRocket) _pushDoorLeaves(rc);
   const _gNx  = _gC.nose?.x   ?? 0.009;
   const _gNl  = _gC.nose?.len ?? 0.0022;
+  const _gNz  = _gC.nose?.trunnionZ ?? -_gwR;   // the nose leg's top (its trunnion), else on the fuselage circle
   const _gMx  = _gC.main?.x   ?? -0.001;
   const _gMy  = _gC.main?.y   ?? 0.0020;
   const _gMl  = _gC.main?.len ?? 0.0032;
@@ -491,17 +492,37 @@ export function drawLandingGear(rc) {
   const _mStrZ =  _bodyLowerZ(_gMx,  _gMy);
   const _mStrZn = _bodyLowerZ(_gMx, -_gMy);
   const _gvDn = [
-    [_gNx, 0,     -_gwR],    [_gNx, 0,     -_gwR - _gNl],
+    [_gNx, 0,     _gNz],     [_gNx, 0,     _gNz - _gNl],
     [_gMx,  _gMy, _mStrZ],   [_gMx,  _gMy, _mStrZ  - _gMl],
     [_gMx, -_gMy, _mStrZn],  [_gMx, -_gMy, _mStrZn - _gMl],
   ];
+  /* A leg turns about its trunnion (its top), rigid: the axle swings on a circle from down
+     (t = 1) to the stowed direction (t = 0) — the nose forward about a lateral axis, the
+     mains inboard about a fore-aft one, by gear.nose/main.retractDeg; without it, toward
+     the old stowed points. */
+  const _swing = (top, dn, up, t) => {
+    const d = [dn[0] - top[0], dn[1] - top[1], dn[2] - top[2]], u = [up[0] - top[0], up[1] - top[1], up[2] - top[2]];
+    const L = Math.hypot(...d) || 1, ul = Math.hypot(...u) || 1, dh = d.map(c => c / L), uh = u.map(c => c / ul);
+    let k = [dh[1] * uh[2] - dh[2] * uh[1], dh[2] * uh[0] - dh[0] * uh[2], dh[0] * uh[1] - dh[1] * uh[0]];
+    const kl = Math.hypot(...k);
+    if (kl < 1e-12) return dn;
+    k = k.map(c => c / kl);
+    const th = Math.atan2(kl, dh[0] * uh[0] + dh[1] * uh[1] + dh[2] * uh[2]) * (1 - t), c = Math.cos(th), sn = Math.sin(th);
+    const kd = k[0] * d[0] + k[1] * d[1] + k[2] * d[2], kx = [k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0]];
+    return [0, 1, 2].map(i => top[i] + d[i] * c + kx[i] * sn + k[i] * kd * (1 - c));
+  };
+  /* the stowed point: the top turned from straight down by deg toward dir (unit, ⟂ down) */
+  const _stowed = (top, deg, dir, old) => deg == null ? old :
+    [top[0] + dir[0] * Math.sin(deg * Math.PI / 180), top[1] + dir[1] * Math.sin(deg * Math.PI / 180),
+     top[2] - Math.cos(deg * Math.PI / 180)];
+  const _nDeg = _gC.nose?.retractDeg, _mDeg = _gC.main?.retractDeg;
   const _animGV = _gearTires ? GV_ : [
     _gvDn[0],
-    _lerpV3([_gNx + _gNl * 0.75, 0, -_gwR * 0.5], _gvDn[1], _legP),
+    _swing(_gvDn[0], _gvDn[1], _stowed(_gvDn[0], _nDeg, [1, 0, 0], [_gNx + _gNl * 0.75, 0, -_gwR * 0.5]), _legP),
     _gvDn[2],
-    _lerpV3([_gMx,  _gMy * 0.08, -_gwR * 0.4], _gvDn[3], _legP),
+    _swing(_gvDn[2], _gvDn[3], _stowed(_gvDn[2], _mDeg, [0, -1, 0], [_gMx,  _gMy * 0.08, -_gwR * 0.4]), _legP),
     _gvDn[4],
-    _lerpV3([_gMx, -_gMy * 0.08, -_gwR * 0.4], _gvDn[5], _legP),
+    _swing(_gvDn[4], _gvDn[5], _stowed(_gvDn[4], _mDeg, [0,  1, 0], [_gMx, -_gMy * 0.08, -_gwR * 0.4]), _legP),
   ];
   /* Closed bay-door panel seams — drawn when the gear is retracted so the door
      outlines stay visible on the belly (flush panels + dark border). When the gear

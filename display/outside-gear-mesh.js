@@ -83,7 +83,8 @@ export function buildGearMesh(ac, r, { sides = 16 } = {}) {
   const pitch = g.main?.axleSpacing ?? mTR * 1.7;
   const rU = g.main?.strutR ?? mTR * 0.266, rN = g.nose?.strutR ?? nTR * 0.18;
 
-  const nTop = [nx, 0, -r], nFoot = [nx, 0, -r - nl];
+  const nz = g.nose?.trunnionZ ?? -r;   // the nose leg's top (its trunnion)
+  const nTop = [nx, 0, nz], nFoot = [nx, 0, nz - nl];
   leg(nTop, nFoot, rN);
   pair(nFoot, nTR, g.nose?.hubR, { spacing: g.nose?.wheelSpacing, width: g.nose?.tireW });
 

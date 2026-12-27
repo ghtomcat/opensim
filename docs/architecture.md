@@ -592,7 +592,20 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    dihedral tilting the closed door). The A350's small door over the main leg's top
    (Markus, 2026-12-27; fore and aft from the AC doc's ground-clearance side view, hinge,
    depth and splay from a photo of F-WWCF), 'down'; checked against the photo. Not yet:
-   the big leg door, fixed to the strut — it needs the leg to turn about its trunnion.
+   the big leg door, fixed to the strut.
+   The legs turn about their trunnions (their tops), rigid (`_swing`, the gear pass): the
+   axle runs on a circle from down to the stowed direction over the legs' travel — the
+   nose forward about a lateral axis, the mains inboard about a fore-aft one, the main
+   wheels' axles tilting with the leg. The turn is data, `gear.nose.retractDeg` and
+   `gear.main.retractDeg` (from straight down to stowed); without it, toward the old
+   stowed points. The nose leg's top is its trunnion, `gear.nose.trunnionZ` (else on the
+   fuselage circle). The A350's from the AC doc's retraction-pit page (2-9-1 p7): the
+   nose tyre's sweeps are circles about the trunnion — 2.85 m below the axis, 0.15 m
+   inside the keel, 2.37 m above the axle with weight on wheels (2.81 m fully extended),
+   a turn of 111°; the mains' stowed axle (upright, the wheels stacked) about 3.2 m above
+   the ground gives their turn, 73°, with the leg's top and length as they are — the
+   stowed axle 1.88 m out, inside the belly bay. The main trunnion's depth is not on the
+   page. Before, the axle slid on a straight line and the leg shortened on the way.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
