@@ -42,6 +42,8 @@
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
    points, and root { up, lo }: the root section's points LE → TE (seated, as built);
+   covered [{ face, spoilers, side }]: the flap bay's faces seen only when it opens — while
+   the flap is in and those spoiler panels down, they lie under the spoilers and the cove;
    hinges [{ name, kind?, side, a, b, idx, rim, chord }]: the axis a → b (a positive turn
    about it moves the trailing edge down — a fin's to the left, −y), the vertices that
    turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
@@ -112,7 +114,7 @@ export function buildLiftingSurface(spec, opts = {}) {
   const K = S[0].c.length - 1;            // TE index
   const kh = ch.fwd.length - 1;           // hinge index
 
-  const V = [], F = [], FC = [], E = [], hinges = [], outline = [];
+  const V = [], F = [], FC = [], E = [], hinges = [], outline = [], covered = [];
   /* a polygon, wound so its normal points along `out` (the canvas culls by winding) */
   const face = (idx, out, c = col) => {
     let nx = 0, ny = 0, nz = 0;
@@ -247,12 +249,12 @@ export function buildLiftingSurface(spec, opts = {}) {
       E.push([up[i][0], up[i + 1][0]]);
       if (!s?.open) E.push(s ? [mu[i].get(s)[K], mu[i + 1].get(s)[K]] : [teAt(i), teAt(i + 1)]);   // the bay draws its own TE
     }
-    if (bayFlaps.length) flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings: spec.fairings ?? [], fine, col });
+    if (bayFlaps.length) flapBay({ sg, V, E, F, face, hinges, covered, at, st0, bayFlaps, spoilers, fairings: spec.fairings ?? [], fine, col });
     for (let k = 0; k < K; k++) E.push([up[n][k], up[n][k + 1]], [lo[n][k], lo[n][k + 1]]);
     outline.push({ side: sg, rootLE: V[up[0][0]], rootTE: V[up[0][K]], tipLE: V[up[n][0]], tipTE: V[up[n][K]],
       root: { up: up[0].map(i => V[i].slice()), lo: lo[0].map(i => V[i].slice()) } });
   }
-  return { V, F, FC, E, hinges, outline };
+  return { V, F, FC, E, hinges, outline, covered };
 }
 
 /** The planform at span y over stations [{ y, le, te, z, t, cant? }] (root → tip): linear
@@ -309,7 +311,7 @@ export function moveFlap(verts, hinge, t, src = verts, off = 0) {
    seen, under the spoiler just below its underside, a rounded nose, the wing's lower
    skin from the lip back). Every piece is lofted through its own stations (its ends,
    the wing stations and spoiler cuts between) and capped. */
-function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings, fine, col }) {
+function flapBay({ sg, V, E, F, face, hinges, covered, at, st0, bayFlaps, spoilers, fairings, fine, col }) {
   const sp = [...spoilers].sort((a, b) => a.from - b.from);
   const lin = (s, k, y) => s[k][0] + (y - s.from) / (s.to - s.from) * (s[k][1] - s[k][0]);
   /* the panel over y (y clamped into the bay) and its hinge / TE fractions there */
@@ -335,8 +337,11 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
     .map(y => +y.toFixed(12)))].sort((a, b) => a - b);
   const samp = (n, a, b) => Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
 
-  /* loft closed loops (same length) through stations; caps facing in / out along the span */
-  const loft = loops => {
+  /* loft closed loops (same length) through stations; caps facing in / out along the span.
+     hide(i, k, k1) → the spoiler panels whose closing covers the face between loop points
+     k → k1 of strips i → i+1 (with the flap retracted), or null: a face seen only when the
+     bay opens (covered, docs/architecture.md) */
+  const loft = (loops, hide = null) => {
     const idx = loops.map(L => L.map(p => (V.push(p), V.length - 1)));
     const cen = L => L.reduce((q, i) => q.map((v, n) => v + V[i][n] / L.length), [0, 0, 0]);
     for (let i = 0; i < idx.length - 1; i++) {
@@ -345,6 +350,8 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
         const k1 = (k + 1) % A.length, q = [A[k], A[k1], B[k1], B[k]];
         const m = q.reduce((s, j) => s.map((v, n) => v + V[j][n] / 4), [0, 0, 0]);
         face(q, m.map((v, n) => v - c[n]));
+        const by = hide?.(i, k, k1);
+        if (by) covered.push({ face: F.length - 1, spoilers: by, side: sg });
       }
     }
     face(idx[0], [0, -sg, 0]); face(idx.at(-1), [0, sg, 0]);
@@ -364,7 +371,8 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
       const lower = us.slice(0, -1).map(u => { const f = fA + u * (fB - fA); return P3(q.X(f), y, q.Zu(f) - d * (1 - u)); }).reverse();
       return [...upper, ...lower];
     });
-    const idx = loft(loops);
+    /* its underside (and hinge face): under it, the flap — seen when it stands up or the flap runs out */
+    const idx = loft(loops, (i, k, k1) => (k >= nU || k1 >= nU ? [s.name] : null));
     for (let i = 0; i < idx.length - 1; i++) E.push([idx[i][0], idx[i + 1][0]], [idx[i][nU - 1], idx[i + 1][nU - 1]]);
     for (const L of [idx[0], idx.at(-1)]) for (let k = 0; k < nU - 1; k++) E.push([L[k], L[k + 1]]);
     const foot = L => V[L.at(-1)];   // the lower face's front: the hinge
@@ -382,7 +390,9 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
       const vs = samp(fine ? 3 : 2, fA, fL);
       return [...vs.map(f => P3(q.X(f), y, q.Zl(f))), ...vs.slice().reverse().map(f => P3(q.X(f), y, q.Zl(f) + d))];
     });
-    loft(loops);
+    /* all but its underside (the wing's lower skin) lies under the flap's nose and the spoilers */
+    const m = fine ? 3 : 2;
+    loft(loops, (i, k, k1) => (k < m && k1 < m && k1 > k ? null : [panelAt((ys[i] + ys[i + 1]) / 2).name]));
   }
 
   /* the flaps */
@@ -402,7 +412,10 @@ function flapBay({ sg, V, E, face, hinges, at, st0, bayFlaps, spoilers, fairings
       for (const f of samp(nL + 1, fL, 1).slice(0, -1)) L.push(P3(q.X(f), y, q.Zl(f)));   // the lower skin
       return L;
     });
-    const idx = loft(loops);
+    /* from the spoilers' trailing edge (point nV − 1) under them, round the nose, to the cove's
+       lip (the first lower-skin point): covered while the flap is in and the panel above down */
+    const iL = loops[0].length - nL;
+    const idx = loft(loops, (i, k, k1) => (k >= nV - 1 && k1 <= iL && k1 > k ? [panelAt((ys[i] + ys[i + 1]) / 2).name] : null));
     for (let i = 0; i < idx.length - 1; i++) E.push([idx[i][0], idx[i + 1][0]]);   // the TE
     for (const L of [idx[0], idx.at(-1)]) for (let k = 0; k < nV - 1; k++) E.push([L[k], L[k + 1]]);
     const chord = ys.reduce((q, y) => q + (1 - noseOf(fl, y)) * sec(y).c, 0) / ys.length;

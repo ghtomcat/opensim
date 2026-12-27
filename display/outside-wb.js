@@ -1155,8 +1155,10 @@ export function _buildWB(np, opts = {}) {
      each face for the livery's gap line. */
   const surfaces = [];
   let rudderRim = null, finFaces = null;
+  const covered = [];   // the flap bay's faces seen only when it opens (lifting-surface.js)
   const _addSurface = ls => {
-    const o = V_.length;
+    const o = V_.length, fo = F_.length;
+    for (const c of ls.covered ?? []) covered.push({ ...c, face: c.face + fo });
     V_.push(...ls.V);
     for (let i = 0; i < ls.F.length; i++) { F_.push(ls.F[i].map(v => v + o)); FC_.push(ls.FC[i]); }
     for (const e of ls.E) E_.push([e[0] + o, e[1] + o]);
@@ -1244,7 +1246,7 @@ export function _buildWB(np, opts = {}) {
       ..._rootCut,                                                     // where the wing is
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, ey: np.ey, ez, wing: w, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, ey: np.ey, ez, wing: w, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,

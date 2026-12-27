@@ -441,6 +441,13 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
      every vertex came down is left out (it lies on the underside), and so is a face that
      faces up with every vertex under the chord — the wing hides it from above and from
      below it faces away. The moving part is clipped at rest and moves with its flap.
+     The flap bay's faces under the spoilers are drawn only when the bay opens (2026-12-27):
+     the flap's surface from the spoilers' trailing edge round its nose to the cove's lip,
+     the cove lip's upper side and edges, and each spoiler's underside lie 5–20 cm under
+     the closed spoilers, and the canvas painted them over the spoilers. The builder lists
+     them (`covered` [{ face, spoilers, side }] — for each, the spoiler panels whose closing
+     covers it); the canvas leaves a face out while the flap is in and none of its panels
+     stands up (> 0.5°). The geometry is unchanged: the WebGL view draws them all.
 
    The builder makes the flap a closed aerofoil from its nose to the trailing edge, cuts
    the wing back to a cove where the nose sits, and lays the spoiler panels over it. The

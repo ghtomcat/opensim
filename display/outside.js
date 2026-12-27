@@ -910,6 +910,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
      Rockets (falcon9/saturn-v/starship) have no surfaces here; WB airliners
      use the distinct Fowler-flap / speedbrake model below. */
   let verts = V_;
+  let _bayHidden = null;   // the flap bay's covered faces while it is closed (a Set of face indices)
   const _ctrlAnim = _CTRL_ANIM[profile];
   if (_ctrlAnim) {
     const cmd = _warbirdCtrlCmd(S.aircraft?.handling?.maxBank ?? 60);
@@ -953,6 +954,15 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
     for (const h of _wbSurf) if (h.kind === 'spoiler')
       splUp.set(h, smooth(`spoiler:${h.panel}:${h.side}`, spoilerUp(S.aircraft?.spoilers, h.panel, h.side, _splSt), 0.15));
     const splAny  = [...splUp.values()].some(v => v > 0.05);
+    /* The flap bay's faces under the spoilers (lifting-surface.js `covered`): with the flap in
+       and the panels over them down they can't be seen — and the canvas, with no depth buffer,
+       would paint them over the spoilers. Left out until the bay opens. */
+    if (_wbGeo.covered?.length && !(flap > 0.001)) {
+      const up = new Map([...splUp].map(([h, v]) => [`${h.name}:${h.side}`, v]));
+      _bayHidden = new Set();
+      for (const c of _wbGeo.covered)
+        if (!c.spoilers.some(n => (up.get(`${n}:${c.side}`) ?? 0) > 0.5)) _bayHidden.add(c.face);
+    }
     if (flap > 0 || splAny || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01 || Math.abs(rollCmd) > 0.005) {
       verts = _wbGeo.V_.map(v => v.slice());
       const _bL = _wbGeo.b, _wbV = _wbGeo.V_;
@@ -1362,6 +1372,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
 
   _prof.buildT0 = performance.now();   // profiler: aircraft geometry build starts here
   const faces = F_.map((fi, i) => {
+    if (_bayHidden?.has(i)) return null;   // under the closed spoilers
     /* F9 stage sep: main vehicle = S2 + Dragon + MVac nozzle (faces 48-95 + 96-103) */
     if (isF9 && rStage >= 2 && (i < 48 || (i > 95 && i < 104) || (i >= 120 && i <= 159))) return null;  // S1 body + fins + hinge mounts + fin thickness stay with the booster
     if (isF9 && S.dragonSep && ((i >= 48 && i <= 63) || (i >= 104 && i <= 119))) return null;  // S2 tank + MVac bell drift away with Stage 2 (drawn at s2Pts)
