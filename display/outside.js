@@ -51,7 +51,7 @@ import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
 import { advanceFanAngle, drawEnginePylons, drawFlapTrackFairings, drawCowlIntake,
          drawPropDisk, drawFanFaces, drawMigIntake, collectFanFaces } from './outside-engines-draw.js';
 import { drawCockpitGlazing, drawMarkingsAndLivery, drawCabinEdges,
-         drawPassengerWindows, collectDecals } from './outside-livery.js';
+         collectDecals, collectWindows } from './outside-livery.js';
 
 const DEG   = Math.PI / 180;
 const FT_NM = 1 / 6076.12;
@@ -1654,7 +1654,8 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
 
   /* The livery decals, face by face (outside-livery.js collectDecals): painted right after
      their face below, so a decal takes its face's place in the order */
-  const _decalsAt = collectFanFaces(rc, collectDecals(rc));   // and the fan blades on their disc
+  /* and the fan blades on their disc, the windows and doors on their skin faces */
+  const _decalsAt = collectWindows(rc, collectFanFaces(rc, collectDecals(rc)));
 
   /* Fill shaded faces */
   for (const f of faces) {
@@ -1911,9 +1912,7 @@ ctx.save();
   if (_parts) paintLate('unowned', '-');
   drawBoosterEdges(rc);
 
-  /* Passenger windows + doors + cheatline (outside-livery.js) */
-  if (_parts) paintLate('windows', 'fuselage');
-  drawPassengerWindows(rc);
+  /* (Passenger windows, doors, cheatline: painted with their skin faces — collectWindows.) */
 
   /* Aircraft lights — WB tip positions derived from wing geometry */
   const _lightList = isC172 ? (S.masterBat ? _LIGHTS_c172 : null)

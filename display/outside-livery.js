@@ -865,34 +865,53 @@ export function drawCabinEdges(rc) {
 
 /* ── Passenger windows, cheatline, doors, overwing exits — WB/NB only,
    perspective-projected with wing occlusion; post-painter. ── */
-export function drawPassengerWindows(rc) {
+/** The windows, doors, cheatline and overwing exits, face by face (fi → [paint], the sink
+    collectDecals fills): each quad is filed, clipped, under every visible skin face it lies on,
+    and painted right after that face — so what is nearer (the wing) covers it. */
+export function collectWindows(rc, sink) { drawPassengerWindows(rc, sink); return sink; }
+
+export function drawPassengerWindows(rc, sink = null) {
   const { ctx, pts, project, F_, FC_, wbGeo: _wbGeo,
           isRocket, isC172, isPP, isBf109, isF4U, isMig15 } = rc;
   /* Passenger windows + door outlines — wide-body only, properly perspective-projected */
   if (!isRocket && !isC172 && !isPP && !isBf109 && !isF4U && !isMig15) {
     const _fr = _wbGeo?.r ?? _r;
-    /* Wing occlusion (no depth buffer): the windows/doors are a post-painter pass, so
-       the near wing can't hide the fuselage rows behind it. Collect the visible
-       (front-facing) wing-surface polygons (col 1) once; _quad3d then skips any decal
-       whose centre falls behind a closer wing face. */
-    const _ptInPoly = (px, py, ps) => {
-      let inside = false;
-      for (let i = 0, j = ps.length - 1; i < ps.length; j = i++) {
-        const yi = ps[i].y, yj = ps[j].y;
-        if ((yi > py) !== (yj > py) &&
-            px < (ps[j].x - ps[i].x) * (py - yi) / (yj - yi) + ps[i].x) inside = !inside;
-      }
-      return inside;
-    };
-    const _wingOcc = [];
-    for (let i = 0; i < F_.length; i++) {
-      if (FC_[i] !== 1) continue;                       // wing surfaces only
+    /* The skin faces a quad can lie on (with a sink): the visible faces, their screen box and
+       depth range — a quad goes to those it overlaps whose depths take in its centre's */
+    const _hosts = [];
+    if (sink) for (let i = 0; i < F_.length; i++) {
       const wp = F_[i].map(vi => pts[vi]);
-      if (wp.some(p => !p)) continue;
+      if (wp.length < 3 || wp.some(p => !p)) continue;
       const cr = (wp[1].x - wp[0].x) * (wp[2].y - wp[0].y) - (wp[1].y - wp[0].y) * (wp[2].x - wp[0].x);
-      if (cr < 0) continue;                             // back-facing → not drawn → can't occlude
-      _wingOcc.push({ ps: wp, d: wp.reduce((s, p) => s + p.d, 0) / wp.length });
+      if (cr < 0) continue;                             // back-facing → not drawn
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, d0 = Infinity, d1 = -Infinity;
+      for (const p of wp) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); d0 = Math.min(d0, p.d); d1 = Math.max(d1, p.d); }
+      const gx = wp.reduce((q, p) => q + p.x, 0) / wp.length, gy = wp.reduce((q, p) => q + p.y, 0) / wp.length;
+      const clip = wp.map(p => { const vx = p.x - gx, vy = p.y - gy, l = Math.hypot(vx, vy) || 1; return { x: p.x + vx / l * 0.6, y: p.y + vy / l * 0.6 }; });
+      _hosts.push({ fi: i, clip, x0, x1, y0, y1, d0, d1 });
     }
+    const _lw = Math.max(0.75, devicePixelRatio * 0.75);
+    /* draw now, or file a clipped piece under each face the quad lies on */
+    const _emit = (draw, qx0, qx1, qy0, qy1, d) => {
+      if (!sink) { draw(); return; }
+      const tol = _fr * 0.15;
+      for (const h of _hosts) {
+        if (h.x1 < qx0 || h.x0 > qx1 || h.y1 < qy0 || h.y0 > qy1) continue;
+        if (d < h.d0 - tol || d > h.d1 + tol) continue;
+        const paint = () => {
+          _owner('windows', 'fuselage');
+          ctx.save();
+          ctx.beginPath(); ctx.moveTo(h.clip[0].x, h.clip[0].y);
+          for (let k = 1; k < h.clip.length; k++) ctx.lineTo(h.clip[k].x, h.clip[k].y);
+          ctx.closePath(); ctx.clip();
+          ctx.lineWidth = _lw;
+          draw();
+          ctx.restore();
+        };
+        if (!sink.has(h.fi)) sink.set(h.fi, []);
+        sink.get(h.fi).push(paint);
+      }
+    };
     /* Draw a quad from 4 body-space corners. Cull unless the decal's outward
        radial normal faces the camera: push the centre outward along the body
        radius and require it to come closer. This hides the far-side rows AND
@@ -907,13 +926,17 @@ export function drawPassengerWindows(rc) {
       /* Require the outward point to come meaningfully closer (normal faces the
          camera by a margin); edge-on rows in a head-on view are culled. */
       if (!po || po.d > pw.d - eps * 0.35) return;
-      /* Behind the near wing? A closer wing face covering the centre hides this decal. */
-      for (const wo of _wingOcc) if (wo.d < pw.d - _fr * 0.15 && _ptInPoly(pw.x, pw.y, wo.ps)) return;
       const p0 = project([x + hw, y, z + hh]);
       const p1 = project([x - hw, y, z + hh]);
       const p2 = project([x - hw, y, z - hh]);
       const p3 = project([x + hw, y, z - hh]);
       if (!p0 || !p1 || !p2 || !p3) return;
+      const P = [p0, p1, p2, p3], pad = 1;
+      _emit(() => _quadDraw(p0, p1, p2, p3, fill, stroke, round, rFrac),
+        Math.min(...P.map(p => p.x)) - pad, Math.max(...P.map(p => p.x)) + pad,
+        Math.min(...P.map(p => p.y)) - pad, Math.max(...P.map(p => p.y)) + pad, pw.d);
+    };
+    const _quadDraw = (p0, p1, p2, p3, fill, stroke, round, rFrac) => {
       if (round && ctx.roundRect) {
         const cx = (p0.x + p1.x + p2.x + p3.x) / 4;
         const cy = (p0.y + p1.y + p2.y + p3.y) / 4;

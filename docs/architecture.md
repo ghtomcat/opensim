@@ -540,6 +540,13 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    (`fanDiscs` in the geometry; `collectFanFaces`, outside-engines-draw.js) like a decal;
    the ring, strip and bore are the geometry's. Aircraft without a profile keep the 2-D
    inlet. A350 front quarter below 0.31 % → 0.02 %, head-on 0.00 %.
+   **The windows and doors go with their skin faces (2026-12-27).** The windows, doors,
+   cheatline and overwing exits are small quads on the fuselage, drawn after the faces;
+   the near wing hid them by a test of its own (a nearer wing face over the quad's
+   centre). Now `collectWindows` (outside-livery.js) files each quad, clipped, under
+   every visible face it overlaps on screen whose depth range takes in its centre, after
+   that face's decals — so the glazing sits on the livery and what is nearer covers it;
+   the wing test is gone. Cost on the bench: about 1.7 ms a frame (17.2 → 18.9 ms).
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
