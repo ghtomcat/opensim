@@ -51,7 +51,7 @@ import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
 import { advanceFanAngle, drawEnginePylons, drawFlapTrackFairings, drawCowlIntake,
          drawPropDisk, drawFanFaces, drawMigIntake } from './outside-engines-draw.js';
 import { drawCockpitGlazing, drawMarkingsAndLivery, drawCabinEdges,
-         drawPassengerWindows } from './outside-livery.js';
+         drawPassengerWindows, collectDecals } from './outside-livery.js';
 
 const DEG   = Math.PI / 180;
 const FT_NM = 1 / 6076.12;
@@ -1652,6 +1652,10 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   };
   rc.wCol = _wCol;   // golden-hour shader — born here, shared via the render context
 
+  /* The livery decals, face by face (outside-livery.js collectDecals): painted right after
+     their face below, so a decal takes its face's place in the order */
+  const _decalsAt = collectDecals(rc);
+
   /* Fill shaded faces */
   for (const f of faces) {
     if (f.draw) { if (_parts) continue; f.draw(); continue; }   // part colours: the check has no depth for these
@@ -1684,6 +1688,8 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
       ctx.fill();
       ctx.restore();
     }
+    const _dl = _decalsAt.get(f.fi);
+    if (_dl) for (const d of _dl) d();
   }
   if (_prof.on) {
     _prof.buildMs = _pfSort0 - _prof.buildT0;

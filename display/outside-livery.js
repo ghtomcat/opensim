@@ -12,8 +12,11 @@ const _owner = (pass, on) => { if (partColoursOn()) paintLate(pass, on); };
 /* ── Livery decals — SVG paths projected onto named surface group ─
    Per-face affine mapping: each visible face gets its own SVG→screen
    transform derived from UV coordinates, eliminating cylinder distortion.
-   Fallback to bounding-box for decals without placement.               */
-export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, camSide = 0, faceBr = null, wCol = null, finFaces = null) {
+   Fallback to bounding-box for decals without placement.
+   sink (a Map): each face's decal pieces are filed under its face index instead of drawn —
+   the canvas paints them right after that face (collectDecals), so a decal takes its face's
+   place in the painter's order and what is nearer covers it.            */
+export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, camSide = 0, faceBr = null, wCol = null, finFaces = null, sink = null) {
   /* Shade a CSS hex fill by a face brightness (warm sun tint), so painted decals pick up
      the same per-face lighting as the fuselage instead of reading as flat colour. */
   let _shadeBr = 1;
@@ -234,14 +237,21 @@ export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, cam
           const _infl = (p) => { const vx=p.x-_gx, vy=p.y-_gy, l=Math.hypot(vx,vy)||1;
             return { x: p.x + vx/l*0.6, y: p.y + vy/l*0.6 }; };
           const c0=_infl(d0), c1=_infl(d1), c2=_infl(d2);
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(c0.x, c0.y); ctx.lineTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y);
-          ctx.closePath();
-          ctx.clip();
-          ctx.transform(ma, mb, mc, md, me, mf);
-          drawElems();
-          ctx.restore();
+          const br = _shadeBr, surf = decal.surface;
+          const paint = () => {
+            _shadeBr = br;
+            _owner(`livery ${surf}`, _ON[surf] ?? 'fuselage');
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(c0.x, c0.y); ctx.lineTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y);
+            ctx.closePath();
+            ctx.clip();
+            ctx.transform(ma, mb, mc, md, me, mf);
+            drawElems();
+            ctx.restore();
+          };
+          if (sink) { if (!sink.has(fi)) sink.set(fi, []); sink.get(fi).push(paint); }
+          else paint();
         }
       }
 
@@ -290,6 +300,36 @@ export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, cam
       const sw=bx1-bx0, sh=by1-by0;
       if (sw<4 || sh<4) continue;
       const sx=sw/vbW, sy=sh/vbH;
+      if (sink) {
+        /* face by face: the same fitted artwork, clipped to each face (inflated a hair, as
+           the triangles above), filed under it */
+        const surf = decal.surface;
+        for (let fi2 = 0; fi2 < F_.length; fi2++) {
+          if (!cIdxList.includes(FC_[fi2])) continue;
+          const fv2 = F_[fi2].map(vi => pts[vi]);
+          if (fv2.some(p => !p)) continue;
+          const cr2 = (fv2[1].x-fv2[0].x)*(fv2[2].y-fv2[0].y) - (fv2[1].y-fv2[0].y)*(fv2[2].x-fv2[0].x);
+          if (cr2 < 0) continue;
+          const gx = fv2.reduce((q, p) => q + p.x, 0) / fv2.length, gy = fv2.reduce((q, p) => q + p.y, 0) / fv2.length;
+          const cl = fv2.map(p => { const vx = p.x-gx, vy = p.y-gy, l = Math.hypot(vx, vy) || 1; return { x: p.x + vx/l*0.6, y: p.y + vy/l*0.6 }; });
+          const paint = () => {
+            _shadeBr = 1;
+            _owner(`livery ${surf}`, _ON[surf] ?? 'fuselage');
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(cl[0].x, cl[0].y);
+            for (let i2 = 1; i2 < cl.length; i2++) ctx.lineTo(cl[i2].x, cl[i2].y);
+            ctx.closePath();
+            ctx.clip();
+            ctx.transform(sx, 0, 0, sy, bx0 - vbX*sx, by0 - vbY*sy);
+            drawElems();
+            ctx.restore();
+          };
+          if (!sink.has(fi2)) sink.set(fi2, []);
+          sink.get(fi2).push(paint);
+        }
+        continue;
+      }
       ctx.save();
       ctx.beginPath();
       for (let fi2 = 0; fi2 < F_.length; fi2++) {
@@ -440,15 +480,8 @@ export function drawCockpitGlazing(rc) {
      Project and fill each panel directly here, after all fuselage faces are done.
      Shared edges between adjacent panels are detected and suppressed so they don't
      draw a silver divider line through what should look like a single window.         */
-  /* Cylindrical livery base (e.g. the red nose) is drawn here — after the fuselage faces
-     but BEFORE the cockpit panels/windows — so the glazing sits on top of the paint. */
-  /* Per-face brightness for decals — same lighting as the fuselage skin (litBr on the
-     rotated face normal), so painted livery shades instead of reading flat. */
-  const _decalBr = _mkDecalBr(rc);
-  {
-    const _bandDecals = (S.aircraft?.livery?.decals ?? []).filter(d => d.cylindrical);
-    if (_bandDecals.length) _drawLiveryDecals(ctx, _bandDecals, pts, verts, FC_, F_, project, camSide, _decalBr, _wCol);
-  }
+  /* (The cylindrical livery base — the red nose — is painted with its faces, collectDecals,
+     so the glazing drawn here sits on top of it.) */
   if (_wbGeo?.cockpitPanels) {
     /* Rounded-corner path for a projected polygon — arcTo rounds each corner by its
        own radius rs[i] (0 = sharp). */
@@ -602,12 +635,12 @@ export function drawCockpitGlazing(rc) {
 }
 
 /* ── National markings + livery decals — Swiss cross, winglet logo, Polish
-   szachownica + "602", SVG livery decals, rudder gap line, registration,
-   near-wing re-stamp; post-painter. ── */
+   szachownica + "602", rudder gap line; post-painter. (The livery decals and the
+   registration go with their faces — collectDecals; so the old re-stamp of the near
+   wing over them is gone.) ── */
 export function drawMarkingsAndLivery(rc) {
-  const { ctx, dpr, pts, verts, faces, FC_, F_, project, camSide, wingView,
+  const { ctx, dpr, pts, verts, FC_, F_, project, camSide,
           b: _b, wbGeo: _wbGeo, cpCamR: _cpCamR, wCol: _wCol, isMig15 } = rc;
-  const _decalBr = _mkDecalBr(rc);
   /* Swiss cross — winglets always; vtail only when no livery decal covers it.
      Winglet outer-face normals are ±rR: show R cross when camera is starboard (_cpCamR > 0),
      L cross when camera is port (_cpCamR < 0).  V-stab is on the centreline — show from
@@ -690,10 +723,7 @@ export function drawMarkingsAndLivery(rc) {
     }
   }
 
-  /* Livery decals — SVG paths mapped onto named surfaces. Cylindrical bases (red nose)
-     were already drawn earlier, under the cockpit windows. */
-  const _livDecals = (S.aircraft?.livery?.decals ?? []).filter(d => !d.cylindrical);
-  if (_livDecals.length) _drawLiveryDecals(ctx, _livDecals, pts, verts, FC_, F_, project, camSide, _decalBr, _wCol, _wbGeo?.finFaces);
+  /* (The livery decals are painted with their faces — collectDecals.) */
 
   /* Rudder gap line — thin black outline around the rudder (hinge line · tip · TE · root)
      on whichever side of the fin faces the camera. Drawn after the livery so the gap
@@ -723,68 +753,43 @@ export function drawMarkingsAndLivery(rc) {
     if (_rr) { if (!_ruOutline(..._rr[0])) _ruOutline(..._rr[1]); }
     else if (!_ruOutline(_b+162, _b+164, _b+170, _b+168)) _ruOutline(_b+163, _b+169, _b+171, _b+165);
   }
+}
 
-  /* Aircraft registration — small text on the aft fuselage, placed from the
-     fuselage geometry so it works for any WB/NB. European-style registrations
-     ride below the window line; US (N-prefix) registrations sit above it. */
-  if (S.aircraft?.registration && _wbGeo) {
-    _owner('registration', 'fuselage');
-    const _rgR = _wbGeo.r, _rgReg = S.aircraft.registration;
-    const _rgVbW = Math.max(48, _rgReg.length * 12);
-    const _rgUS  = /^N/i.test(_rgReg);                    // US registration → above windows
-    const _rgZT  = _rgUS ?  _rgR * 0.44 :  -_rgR * 0.10;  // band edges, above or below windows
-    const _rgZB  = _rgUS ?  _rgR * 0.10 :  -_rgR * 0.44;
-    const _rgU  = (_rgZT - _rgZB) * (_rgVbW / 20);        // x-width matched to text aspect
-    /* Scale the position with the actual fuselage length (tailX lives in geometry)
-       so the registration always sits in the back, just ahead of the tailcone,
-       on any aircraft from the short 737 to the long 777. */
-    const _rgTailX = S.aircraft?.geometry?.tailX ?? S.aircraft?.tailX ?? -0.021;
-    const _rgXF = _rgTailX * 0.55;                        // front edge, well aft on the fuselage
-    _drawLiveryDecals(ctx, [{
-      surface: 'fuselage',
-      viewBox: `0 0 ${_rgVbW} 20`,
-      placement: [[_rgXF, _rgR, _rgZT], [_rgXF - _rgU, _rgR, _rgZT],
-                  [_rgXF - _rgU, _rgR, _rgZB], [_rgXF, _rgR, _rgZB]],
-      elements: [{ text: _rgReg, fill: 'rgb(45,48,56)', x: _rgVbW / 2, y: 11, size: 15 }],
-    }], pts, verts, FC_, F_, project, camSide, _decalBr, _wCol);
-  }
+/* Aircraft registration — small text on the aft fuselage, placed from the fuselage geometry
+   so it works for any WB/NB. European-style registrations ride below the window line; US
+   (N-prefix) registrations sit above it. A decal like the others (drawn with its faces). */
+function _registrationDecal(wbGeo) {
+  if (!S.aircraft?.registration || !wbGeo) return null;
+  const _rgR = wbGeo.r, _rgReg = S.aircraft.registration;
+  const _rgVbW = Math.max(48, _rgReg.length * 12);
+  const _rgUS  = /^N/i.test(_rgReg);                    // US registration → above windows
+  const _rgZT  = _rgUS ?  _rgR * 0.44 :  -_rgR * 0.10;  // band edges, above or below windows
+  const _rgZB  = _rgUS ?  _rgR * 0.10 :  -_rgR * 0.44;
+  const _rgU  = (_rgZT - _rgZB) * (_rgVbW / 20);        // x-width matched to text aspect
+  /* Scale the position with the actual fuselage length (tailX lives in geometry)
+     so the registration always sits in the back, just ahead of the tailcone,
+     on any aircraft from the short 737 to the long 777. */
+  const _rgTailX = S.aircraft?.geometry?.tailX ?? S.aircraft?.tailX ?? -0.021;
+  const _rgXF = _rgTailX * 0.55;                        // front edge, well aft on the fuselage
+  return {
+    surface: 'fuselage',
+    viewBox: `0 0 ${_rgVbW} 20`,
+    placement: [[_rgXF, _rgR, _rgZT], [_rgXF - _rgU, _rgR, _rgZT],
+                [_rgXF - _rgU, _rgR, _rgZB], [_rgXF, _rgR, _rgZB]],
+    elements: [{ text: _rgReg, fill: 'rgb(45,48,56)', x: _rgVbW / 2, y: 11, size: 15 }],
+  };
+}
 
-  /* Re-stamp near-side wing + winglet faces after livery to prevent livery bleeding over them.
-     Near-side faces have avgD < camSide (they're between camera and fuselage centre).
-     Far-side faces have avgD > camSide and must stay behind the fuselage — skip them. */
-  if (_wbGeo && !wingView && camSide > 0) {
-    _owner('wing repaint', 'wing');
-    for (const f of faces) {
-      if (f.draw || (f.fc !== 1 && f.fc !== 9)) continue;
-      if (f.avgD >= camSide) continue;
-      const { ps, br, col, grad, spec } = f;
-      if (grad) {
-        const { pL, pR, brL, brR } = grad;
-        const gl = ctx.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
-        gl.addColorStop(0, _wCol(col, brL));
-        gl.addColorStop(1, _wCol(col, brR));
-        ctx.fillStyle = gl;
-      } else {
-        ctx.fillStyle = _wCol(col, br);
-      }
-      ctx.beginPath();
-      ctx.moveTo(ps[0].x, ps[0].y);
-      for (let k = 1; k < ps.length; k++) ctx.lineTo(ps[k].x, ps[k].y);
-      ctx.closePath();
-      ctx.fill();
-      if (spec > 0.04) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(255,255,255,${(spec * 0.30).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.moveTo(ps[0].x, ps[0].y);
-        for (let k = 1; k < ps.length; k++) ctx.lineTo(ps[k].x, ps[k].y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-  }
+/** The livery decals, face by face (fi → [paint]): the canvas paints each face's pieces right
+    after the face, in the painter's order — the nose band, the livery decals, the registration */
+export function collectDecals(rc) {
+  const { ctx, pts, verts, FC_, F_, project, camSide, wbGeo: _wbGeo, wCol: _wCol } = rc;
+  const sink = new Map();
+  const decals = [...(S.aircraft?.livery?.decals ?? [])];
+  const reg = _registrationDecal(_wbGeo);
+  if (reg) decals.push(reg);
+  if (decals.length) _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, camSide, _mkDecalBr(rc), _wCol, _wbGeo?.finFaces, sink);
+  return sink;
 }
 
 /* ── Prop-plane cabin edges + vertex debug labels — post-painter. ── */

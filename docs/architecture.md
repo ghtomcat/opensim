@@ -523,6 +523,15 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    paints nothing. First run (A350, view below): the wing repaint over the nacelle and
    pylon, the tail decal over the fuselage, and from the front quarter the far fan faces
    through the fuselage.
+   **The livery decals go with their faces (2026-12-27).** A decal was already cut per
+   skin face (clipped to the face's screen triangle, mapped by its own affine) but drawn
+   after all faces, and a repaint of the near wing faces covered what bled over the wing —
+   painting the wing over the engines. Now `collectDecals` (outside-livery.js) files each
+   face's pieces under its index (the nose band, the livery decals, the registration;
+   the bounding-box fallback too, face by face) and the canvas paints them right after
+   their face: a decal takes its face's place in the painter's order. The repaint is gone.
+   Livery paint off its part, five views (part colours): b737 428 527 → 0 px, a340 58 408
+   → 100, a220 36 898 → 105 (both where the face under it is out of order), a350 and 777 0.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
