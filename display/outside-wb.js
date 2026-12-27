@@ -962,6 +962,7 @@ export function _buildWB(np, opts = {}) {
      The 8-vert engine rings (b+20..99) stay as anchors for the 2-D fan-face math and
      the TR/chevron overlays; this 16-gon skin is the visible cowl (replaces the 8-vert
      tube faces) for a rounder cross-section. */
+  const fanDiscs = [];   // a nacelle profile's fan discs: { face (the forward one), ring, n }
   {
     const NE = 16;
     const _chevD = np.chevronDepth ?? 0;   // fan-cowl TE chevron tooth depth (aft), model units
@@ -1036,6 +1037,13 @@ export function _buildWB(np, opts = {}) {
       const fd = ring(_nac.fan.x, _nac.innerAt(_nac.fan.x));
       F_.push(cap(fd, ys > 0, NL)); FC_.push(10);
       F_.push(cap(fd, ys < 0, NL)); FC_.push(10);
+      /* the fan's blades are painted on the disc's forward face (outside-engines-draw.js
+         collectFanFaces), so they take its place in the painter's order */
+      const fwd = [F_.length - 2, F_.length - 1].find(fi => {
+        const [a, b, c] = F_[fi].map(i => V_[i]);
+        return (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]) > 0;   // the normal's x: forward
+      });
+      fanDiscs.push({ face: fwd, ring: fd, n: NL });
     }
     /* a measured pylon (aircraft.pylon — scripts/glb-engine.mjs): lofted through the stations of its
        top, bottom and half-width lines (metres, x aft of the lip, z above the engine's axis) — a box
@@ -1246,7 +1254,7 @@ export function _buildWB(np, opts = {}) {
       ..._rootCut,                                                     // where the wing is
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, ey: np.ey, ez, wing: w, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, fanDiscs, ey: np.ey, ez, wing: w, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,

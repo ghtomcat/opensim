@@ -49,7 +49,7 @@ import { paintMask } from './sort-check.js';
 import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
          drawF9Nozzles, drawBoosterEdges, drawLaunchPads } from './outside-rocket-draw.js';
 import { advanceFanAngle, drawEnginePylons, drawFlapTrackFairings, drawCowlIntake,
-         drawPropDisk, drawFanFaces, drawMigIntake } from './outside-engines-draw.js';
+         drawPropDisk, drawFanFaces, drawMigIntake, collectFanFaces } from './outside-engines-draw.js';
 import { drawCockpitGlazing, drawMarkingsAndLivery, drawCabinEdges,
          drawPassengerWindows, collectDecals } from './outside-livery.js';
 
@@ -1654,7 +1654,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
 
   /* The livery decals, face by face (outside-livery.js collectDecals): painted right after
      their face below, so a decal takes its face's place in the order */
-  const _decalsAt = collectDecals(rc);
+  const _decalsAt = collectFanFaces(rc, collectDecals(rc));   // and the fan blades on their disc
 
   /* Fill shaded faces */
   for (const f of faces) {

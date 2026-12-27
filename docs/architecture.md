@@ -532,6 +532,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    their face: a decal takes its face's place in the painter's order. The repaint is gone.
    Livery paint off its part, five views (part colours): b737 428 527 → 0 px, a340 58 408
    → 100, a220 36 898 → 105 (both where the face under it is out of order), a350 and 777 0.
+   **The fan blades go with the fan disc (2026-12-27).** With a nacelle profile the inlet
+   is its own faces — the lip (metal), the dark duct, the fan's disc, the spinner
+   (nacelle.js) — yet the 2-D inlet (a bore, a black strip, the blades, a silver lip ring)
+   was still painted over everything after the faces, the far engine's fan through the
+   fuselage. Now only the blades are drawn, filed under the disc's forward face
+   (`fanDiscs` in the geometry; `collectFanFaces`, outside-engines-draw.js) like a decal;
+   the ring, strip and bore are the geometry's. Aircraft without a profile keep the 2-D
+   inlet. A350 front quarter below 0.31 % → 0.02 %, head-on 0.00 %.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder

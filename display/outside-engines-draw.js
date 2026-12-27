@@ -5,6 +5,38 @@ import { S } from '../core/state.js';
 import { _r, _ey, _ez, _er, _WB_WING_DEFAULT } from './outside-wb.js';
 import { _m15ir } from './outside-mig15.js';
 import { wingPlanform } from './wing-planform.js';
+import { partColoursOn, paintLate } from './part-colours.js';
+
+/** A nacelle profile's fan blades, filed under the fan disc's forward face (fi → [paint], the
+    sink collectDecals fills): painted right after the disc, so the blades take its place in the
+    painter's order — what is nearer (the spinner, the lip, the fuselage) covers them. The lip,
+    the dark duct and the disc are the nacelle's own faces (nacelle.js), so nothing else is drawn. */
+export function collectFanFaces(rc, sink) {
+  const { ctx, dpr, pts, wbGeo } = rc;
+  const discs = wbGeo?.fanDiscs;
+  if (!discs?.length) return sink;
+  const ePow = (S.engineState === 'off' || S.engineState === 'shutdown') ? 0 : (S.enginePower ?? 0);
+  for (const { face, ring, n } of discs) {
+    if (face == null) continue;
+    const rp = []; for (let k = 0; k < n; k++) rp.push(pts[ring + k]);
+    if (rp.some(p => !p)) continue;
+    const e = _fanEllipse(rp);
+    if (e.majorR < 3) continue;
+    const paint = () => {
+      if (partColoursOn()) paintLate('fan blades', 'nacelle');
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(rp[0].x, rp[0].y);
+      for (let k = 1; k < n; k++) ctx.lineTo(rp[k].x, rp[k].y);
+      ctx.closePath(); ctx.clip();   // on the disc
+      _drawTurbofanFace(ctx, { x: e.cx, y: e.cy }, { x: e.cx + e.majorR, y: e.cy }, ePow, dpr, 22,
+        Math.max(0.04, e.minorR / e.majorR), e.angle);
+      ctx.restore();
+    };
+    if (!sink.has(face)) sink.set(face, []);
+    sink.get(face).push(paint);
+  }
+  return sink;
+}
 
 /* ── Nacelle inlet lip ring — polished metal leading edge at intake face ─────
    Drawn as a thick silver stroke at the outer rim of the fan face projection.
@@ -589,8 +621,9 @@ export function drawPropDisk(rc, _propAngle) {
 export function drawFanFaces(rc) {
   const { ctx, dpr, pts, b: _b, COL_, project, wbGeo: _wbGeo, cpCamF: _cpCamF,
           isC172, isPP, isRocket, isBf109, isF4U, isMig15 } = rc;
-  /* Turbofan fan face — wide-body (WB) aircraft only */
-  if (!isC172 && !isPP && !isRocket && !isBf109 && !isF4U && !isMig15) {
+  /* Turbofan fan face — wide-body (WB) aircraft only; not with a nacelle profile, whose
+     inlet is its own faces and whose blades go with the fan disc (collectFanFaces) */
+  if (!isC172 && !isPP && !isRocket && !isBf109 && !isF4U && !isMig15 && !_wbGeo?.fanDiscs?.length) {
     const ePow = (S.engineState === 'off' || S.engineState === 'shutdown') ? 0 : (S.enginePower ?? 0);
     {   // always draw the inlet — static blades when off (ePow 0), spinning when running
       /* Draw one engine inlet: dark bore + black strip + recessed fan (fitted to
