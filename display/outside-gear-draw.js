@@ -502,30 +502,59 @@ export function drawLandingGear(rc) {
      (t = 1) to the stowed direction (t = 0) — the nose forward about a lateral axis, the
      mains inboard about a fore-aft one, by gear.nose/main.retractDeg; without it, toward
      the old stowed points. */
-  const _swing = (top, dn, up, t) => {
+  /* the leg's turn at travel t as a map of points: about the trunnion (top), the axis across
+     the down and stowed directions, the angle between them × (1 − t) */
+  const _legRot = (top, dn, up, t) => {
     const d = [dn[0] - top[0], dn[1] - top[1], dn[2] - top[2]], u = [up[0] - top[0], up[1] - top[1], up[2] - top[2]];
     const L = Math.hypot(...d) || 1, ul = Math.hypot(...u) || 1, dh = d.map(c => c / L), uh = u.map(c => c / ul);
     let k = [dh[1] * uh[2] - dh[2] * uh[1], dh[2] * uh[0] - dh[0] * uh[2], dh[0] * uh[1] - dh[1] * uh[0]];
     const kl = Math.hypot(...k);
-    if (kl < 1e-12) return dn;
+    if (kl < 1e-12) return p => p;
     k = k.map(c => c / kl);
     const th = Math.atan2(kl, dh[0] * uh[0] + dh[1] * uh[1] + dh[2] * uh[2]) * (1 - t), c = Math.cos(th), sn = Math.sin(th);
-    const kd = k[0] * d[0] + k[1] * d[1] + k[2] * d[2], kx = [k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0]];
-    return [0, 1, 2].map(i => top[i] + d[i] * c + kx[i] * sn + k[i] * kd * (1 - c));
+    return p => {
+      const v = [p[0] - top[0], p[1] - top[1], p[2] - top[2]];
+      const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2], kx = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+      return [0, 1, 2].map(i => top[i] + v[i] * c + kx[i] * sn + k[i] * kv * (1 - c));
+    };
   };
+  const _swing = (top, dn, up, t) => _legRot(top, dn, up, t)(dn);
   /* the stowed point: the top turned from straight down by deg toward dir (unit, ⟂ down) */
   const _stowed = (top, deg, dir, old) => deg == null ? old :
     [top[0] + dir[0] * Math.sin(deg * Math.PI / 180), top[1] + dir[1] * Math.sin(deg * Math.PI / 180),
      top[2] - Math.cos(deg * Math.PI / 180)];
   const _nDeg = _gC.nose?.retractDeg, _mDeg = _gC.main?.retractDeg;
+  const _mUpR = _stowed(_gvDn[2], _mDeg, [0, -1, 0], [_gMx,  _gMy * 0.08, -_gwR * 0.4]);
+  const _mUpL = _stowed(_gvDn[4], _mDeg, [0,  1, 0], [_gMx, -_gMy * 0.08, -_gwR * 0.4]);
   const _animGV = _gearTires ? GV_ : [
     _gvDn[0],
     _swing(_gvDn[0], _gvDn[1], _stowed(_gvDn[0], _nDeg, [1, 0, 0], [_gNx + _gNl * 0.75, 0, -_gwR * 0.5]), _legP),
     _gvDn[2],
-    _swing(_gvDn[2], _gvDn[3], _stowed(_gvDn[2], _mDeg, [0, -1, 0], [_gMx,  _gMy * 0.08, -_gwR * 0.4]), _legP),
+    _swing(_gvDn[2], _gvDn[3], _mUpR, _legP),
     _gvDn[4],
-    _swing(_gvDn[4], _gvDn[5], _stowed(_gvDn[4], _mDeg, [0,  1, 0], [_gMx, -_gMy * 0.08, -_gwR * 0.4]), _legP),
+    _swing(_gvDn[4], _gvDn[5], _mUpL, _legP),
   ];
+  /* Doors fixed to a main leg (gear.doors[] on: 'leg'): the outline (x, z) in the plane
+     |y| = y with the gear down, carried rigidly by the leg's turn — no hinge or timing of
+     their own; stowed, they close the leg's opening. A real face (part 'gear doors'), both
+     sides drawn. Drawn at every travel: up, they are part of the closed underside. */
+  const _legDoors = (_gC.doors ?? []).filter(d => d.on === 'leg' && d.outline?.length >= 3);
+  if (!isRocket && !_gearFixed && !_gearTires) for (const d of _legDoors) for (const side of [1, -1]) {
+    const R = side > 0 ? _legRot(_gvDn[2], _gvDn[3], _mUpR, _legP) : _legRot(_gvDn[4], _gvDn[5], _mUpL, _legP);
+    let P = d.outline.map(([x, z]) => R([x, side * d.y, z])), ps = P.map(project);
+    if (ps.some(p => !p)) continue;
+    let area = 0;
+    for (let i = 0; i < ps.length; i++) { const a = ps[i], b = ps[(i + 1) % ps.length]; area += a.x * b.y - b.x * a.y; }
+    if (area < 0) { P = P.slice().reverse(); ps = ps.slice().reverse(); }   // the side facing the camera
+    const n = [0, 0, 0];   // Newell's normal (the outline is not convex)
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length];
+      n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    const nl = Math.hypot(...n) || 1, [nF, nR, nU] = rotateNormal(n.map(v => v / nl));
+    faces.push({ ps, br: litBr(nF, nR, nU, 0.18), spec: 0, grad: null, col: rc.COL_[0],
+      avgD: ps.reduce((t, p) => t + p.d, 0) / ps.length, part: 'gear doors' });
+  }
   /* Closed bay-door panel seams — drawn when the gear is retracted so the door
      outlines stay visible on the belly (flush panels + dark border). When the gear
      is out, the animated bay below (cutout + opening doors) draws instead. An aircraft
@@ -601,9 +630,10 @@ export function drawLandingGear(rc) {
         }, _dCol, 'rgba(10,12,16,0.92)');
         /* (c) strut leg door — pinned to the OUTBOARD edge of the leg, covering the upper
            part of the leg (the bit inside the well opening); the wheels retract into the
-           fairing, so the door stops well short of the axle. Follows the strut as it folds. */
+           fairing, so the door stops well short of the axle. Follows the strut as it folds.
+           Gives way to measured leg doors (gear.doors[] on: 'leg'). */
         const _hl=_mTR*1.3, _stT=_animGV[top], _stA=_animGV[axle], _dEnd=0.45;
-        _curvedPanel(_gMx+_hl, _gMx-_hl, 0, 1, (x,u) => {
+        if (!_legDoors.length) _curvedPanel(_gMx+_hl, _gMx-_hl, 0, 1, (x,u) => {
           const t    = u * _dEnd;                            // 0 = well opening → _dEnd down the leg
           const legY = _stT[1] + (_stA[1] - _stT[1]) * t;    // leg centreline y at this height
           const z    = _stT[2] + (_stA[2] - _stT[2]) * t;
@@ -710,7 +740,7 @@ export function drawLandingGear(rc) {
         /* Outboard gear-leg door (gear.main.door) — the side-stays fold the leg
            inboard, and this door closes the wheel well; when extended it hangs on
            the outboard side of the leg. A flat body-coloured panel. */
-        if (_gC.main?.door) {
+        if (_gC.main?.door && !_legDoors.length) {   // the old leg door, unless measured ones are in the data
           const _dHW = _mTR * 1.6;                       // door half-length (fore/aft)
           const _dYo = sign * (_gMy + _mTR * 0.85);      // outboard of the bogie
           const _dZt = -_wbR + 0.0002;                   // top at the belly

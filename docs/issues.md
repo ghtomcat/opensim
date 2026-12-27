@@ -953,7 +953,14 @@ In an aircraft with the dual glass panel (the A350 on `lszh-approach`), the V ke
 
 The main gear's strut top, its bay doors' outer edge and the aircraft's height on its wheels sit on `bodyLowerZ` at `gear.main.y`. That is outboard of the belly fairing (A350: 5.31 m against the fairing's 3.0 m). There the legacy lobe's formula clamps to the lobe's middle height (A350: −1.45 m), which happens to stand in for the wing's underside, and the gear length is tuned to it. The A350's skin now comes from the fairing's stations; its old `fromX`/`toX`/`maxWidth`/`maxDepth` stay in the file only so the gear doesn't move.
 
+**Progress (2026-12-27) — the A350's strut top.** `gear.main.trunnionZ` (inside the wing, 0.95 m below the axis) is the leg's top where measured (`mainLegTopZ`); the A350 reads it for the strut, the gear mesh and its height on the wheels. Its bay doors and the other airliners still sit on the legacy lobe.
+
 **Fix.** Hang the main gear from the wing's measured underside at its station (`wingPlanform(wing).lowerZ`), and the bay doors from the fairing's stations inboard of the wall; then check the height on the wheels against the DWG's ground line and drop the four legacy numbers. **Done when.** No airliner's gear reads `fromX`/`maxWidth`/`maxDepth`; the A350 stands at the DWG's height.
+
+### The A350's stowed big leg door shows 0.17–0.22 m below the wing
+*Found 2026-12-27 · `aircraft/a350.json` (`gear.doors` "main leg big", `gear.main.trunnionZ`/`retractDeg`), `display/outside-gear-draw.js` (`_legDoors`)*
+
+**Symptom.** Gear up, seen from below, a strip of the big leg door stays outside the skin: 3.1–4.0 m out, 0.17 m (the aft edge, the forward lower corner) to 0.22 m (the step at station 32.7 m) below the wing and fairing; the top corners are flush (13 mm out, 82 mm in). **Reproduce.** The bench, a350, gear 0, az 0, el −89, zoom 0.35. **Cause — suspected.** The door's outline comes from a schematic (AC doc 10-0-0 p30) with its bottom raised from a photo; its top edge and its plane (0.3 m outboard of the leg) are the least certain. The trunnion and turn fit the AC doc's stowed axle and the DWG's leg, and the wing's underside matches the DWG's front and back views within 0.1–0.15 m. **Baseline.** Painter's order recorded with the door showing (2026-12-27). **Fix.** The outline and its plane from photos of the stowed door seen from below. **Done when.** The stowed door lies within 5 cm of the skin. **Affects.** The A350.
 
 ### Prop and warbird 3D models are code, not data
 *Found 2026-10-11 · `display/outside-c172.js`, `outside-b109.js`, `outside-f4u.js`, `outside-mig15.js` (+ `outside-pp.js`)*

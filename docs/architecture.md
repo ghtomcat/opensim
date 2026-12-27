@@ -591,8 +591,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    (`angle`) is derived from closed to open, not a right angle (100° on the A350, the
    dihedral tilting the closed door). The A350's small door over the main leg's top
    (Markus, 2026-12-27; fore and aft from the AC doc's ground-clearance side view, hinge,
-   depth and splay from a photo of F-WWCF), 'down'; checked against the photo. Not yet:
-   the big leg door, fixed to the strut.
+   depth and splay from a photo of F-WWCF), 'down'; checked against the photo. The big
+   door is fixed to the main leg (`gear.doors[]` with `on: 'leg'`): its outline (x, z) in
+   the plane |y| = `y`, with the gear down, carried rigidly by the leg's turn (`_legRot`,
+   the gear pass) — no hinge or timing of its own; stowed, it closes the leg's opening.
+   A real face (part 'gear doors'), drawn at every travel; the wing's bay cut skips it.
+   It replaces the old strut door and `gear.main.door`. The A350's outline from the AC
+   doc's side view (10-0-0 p30), its bottom raised as the F-WWCF photo shows it, 0.3 m
+   outboard of the leg.
    The legs turn about their trunnions (their tops), rigid (`_swing`, the gear pass): the
    axle runs on a circle from down to the stowed direction over the legs' travel — the
    nose forward about a lateral axis, the mains inboard about a fore-aft one, the main

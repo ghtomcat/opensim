@@ -1640,6 +1640,7 @@ function _gearBays(doors, V_, F_, FC_, parts) {
   };
   for (const bay of doors) {
     if (bay.on === 'wing') { _wingDoor(bay, V_, F_, parts, seams, leaves); continue; }
+    if (bay.on === 'leg') continue;   // fixed to a leg: the gear pass draws it
     const { name, outline, inboard } = bay;
     if (!(outline?.length >= 2)) continue;
     const inner = inboard ?? 0;
