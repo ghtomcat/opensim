@@ -44,6 +44,7 @@ import {
 } from './outside-space.js';
 import { _ssRocketCache_mut, _drawCSMOrbitDetail, _drawOrbitalClouds } from './outside-rocket.js';
 import { drawLandingGear } from './outside-gear-draw.js';
+import { partContext, partColoursOn, paintAs, paintLate, paintNone } from './part-colours.js';
 import { paintMask } from './sort-check.js';
 import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
          drawF9Nozzles, drawBoosterEdges, drawLaunchPads } from './outside-rocket-draw.js';
@@ -685,7 +686,8 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   const isBodyRoll = isRocket;
 
   const W = canvas.width, H = canvas.height;
-  const ctx   = canvas.getContext('2d');
+  const ctx   = partContext(canvas.getContext('2d'));   // part colours (part-colours.js): every paint in its owner's colour
+  const _parts = partColoursOn();
   const dpr   = devicePixelRatio || 1;
   const mapPx = getMapReservedRight() * dpr;
   let   cx    = (W - mapPx) / 2;  // mutable — auto-fit shifts for horizontal centering
@@ -1611,14 +1613,16 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   /* Painter's algorithm: farthest first */
   const _pfSort0 = performance.now();
   faces.sort((a, b) => b.avgD - a.avgD);
+  /* a face's part: the builder's marks (geo.parts), else its colour class */
+  const _partsOf = _wbGeo?.parts ?? [];
+  const label = f => {
+    if (f.fi == null) return 'overlay';   // a draw pass's face (gear, a drawn pylon, pods …)
+    let n = null; for (const p of _partsOf) if (p.from <= f.fi) n = p.name;
+    return n ?? _PART_COL[f.fc] ?? `colour ${f.fc}`;
+  };
   if (_sortCheckReq) {
-    const fn = _sortCheckReq, parts = _wbGeo?.parts ?? [];
+    const fn = _sortCheckReq;
     _sortCheckReq = null;
-    const label = f => {
-      if (f.fi == null) return 'overlay';   // a draw pass's face (gear, a drawn pylon, pods …)
-      let n = null; for (const p of parts) if (p.from <= f.fi) n = p.name;
-      return n ?? _PART_COL[f.fc] ?? `colour ${f.fc}`;
-    };
     fn({ faces: faces.filter(f => !f.draw), w: ctx.canvas.width, h: ctx.canvas.height, label });
   }
   const _pfFill0 = performance.now();
@@ -1650,7 +1654,8 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
 
   /* Fill shaded faces */
   for (const f of faces) {
-    if (f.draw) { f.draw(); continue; }
+    if (f.draw) { if (_parts) continue; f.draw(); continue; }   // part colours: the check has no depth for these
+    if (_parts) paintAs(label(f));
     const { ps, br, spec, col, grad } = f;
     if (grad) {
       const { pL, pR, brL, brR } = grad;
@@ -1688,22 +1693,26 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
     let d = 0; for (const f of faces) if (f.draw) d++; _prof.drawFaces = d;
   }
 
-  if (_sortMask) paintMask(ctx, _sortMask);   // the sort check's wrong pixels, over the faces
+  if (_sortMask && !_parts) paintMask(ctx, _sortMask);   // the sort check's wrong pixels, over the faces
 
   /* (Cockpit bandit mask is now a real depth-sorted face — see the pre-sort block.) */
 
   /* Cockpit glazing — livery bands, window frames, front glass, windshield
      outline (outside-livery.js) */
+  if (_parts) paintLate('cockpit glazing', 'fuselage');
   drawCockpitGlazing(rc);
 
   /* Saturn V stage-separation tumble (outside-rocket-draw.js) */
+  if (_parts) paintLate('unowned', '-');
   drawSVStageSepTumble(rc);
 
   /* Swiss cross, winglet logo, MiG markings, livery decals, registration,
      rudder gap, near-wing re-stamp (outside-livery.js) */
+  if (_parts) paintLate('markings', 'fuselage');
   drawMarkingsAndLivery(rc);
 
   /* Cowl air intake — black oval at the spinner face plane (outside-engines-draw.js) */
+  if (_parts) paintLate('unowned', '-');
   drawCowlIntake(rc);
 
   /* Prop — static blades or blur disk (outside-engines-draw.js) */
@@ -1713,9 +1722,11 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   drawCabinEdges(rc);
 
   /* Turbofan fan faces — WB inlets (outside-engines-draw.js) */
+  if (_parts) paintLate('fan faces', 'nacelle');
   drawFanFaces(rc);
 
   /* MiG-15 intake — compressor disk + splitter vane (outside-engines-draw.js) */
+  if (_parts) paintLate('unowned', '-');
   drawMigIntake(rc);
 
   /* S2 MVac glow + F9 S1 Merlin cluster (outside-rocket-draw.js) */
@@ -1749,6 +1760,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   }
 
   /* Radome seam edges — accent line (per-aircraft colour; default bright red) */
+  if (_parts) paintLate('seams', 'fuselage');
   if (SE_.length > 0) {
     ctx.save();
     ctx.strokeStyle = S.aircraft?.nose?.radomeSeamCol ?? 'rgba(220,60,60,0.90)';
@@ -1890,9 +1902,11 @@ ctx.save();
   }
 
   /* F9 booster edges, plume, nozzles, landing legs (outside-rocket-draw.js) */
+  if (_parts) paintLate('unowned', '-');
   drawBoosterEdges(rc);
 
   /* Passenger windows + doors + cheatline (outside-livery.js) */
+  if (_parts) paintLate('windows', 'fuselage');
   drawPassengerWindows(rc);
 
   /* Aircraft lights — WB tip positions derived from wing geometry */
@@ -1926,6 +1940,7 @@ ctx.save();
           { pos: [ 0.013,  0,  0    ], col: [255, 248, 220], key: 'landing' },
         ];
       })() : null;
+  if (_parts) paintNone();   // lights: glow, not skin
   if (_lightList) {
     const li  = S.lights ?? {};
     const now = Date.now();
@@ -1962,11 +1977,13 @@ ctx.save();
   }
 
   /* Launch pads — LC-39A + Starbase (outside-rocket-draw.js) */
+  if (_parts) paintNone();
   drawLaunchPads(rc);
 
   /* ── CSM orbit-mode detail: windows, seams, RCS, soot ── */
   if (isSV && S.rocketOrbit && !_inTDSep) _drawCSMOrbitDetail(ctx, pts, project, dpr, camSide);
 
+  if (_parts) paintNone();
   /* ── XYZ axis indicator (bottom-left corner) ────────────────────── */
   {
     const δ  = 0.003;

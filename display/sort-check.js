@@ -26,6 +26,25 @@
    One view to look at: O.setOutsideView({ mode: 2, az: 0, el: -25 }), then the check above. */
 
 export function sortCheck(faces, w, h, { label = (f, k) => `face ${k}`, step = 1, eps = 0 } = {}) {
+  const { W, H, N, top, near, topInv, nearInv } = _raster(faces, w, h, step);
+  const mask = new Uint8Array(N), count = new Map(), names = new Map();
+  const name = k => { if (!names.has(k)) names.set(k, label(faces[k], k)); return names.get(k); };
+  let covered = 0, wrong = 0;
+  for (let i = 0; i < N; i++) {
+    if (top[i] < 0) continue;
+    covered++;
+    if (top[i] === near[i] || 1 / topInv[i] - 1 / nearInv[i] <= eps) { mask[i] = 1; continue; }
+    wrong++; mask[i] = 2;
+    const key = name(top[i]) + '\u0000' + name(near[i]);
+    count.set(key, (count.get(key) ?? 0) + 1);
+  }
+  const pairs = [...count].map(([k, px]) => { const [drawn, hidden] = k.split('\u0000'); return { drawn, hidden, px }; })
+    .sort((a, b) => b.px - a.px);
+  return { covered, wrong, pairs, mask, w: W, h: H, step };
+}
+
+/* the faces rasterized: per sample the face painted last (top) and the nearest (near), with 1/d */
+function _raster(faces, w, h, step) {
   const W = Math.ceil(w / step), H = Math.ceil(h / step), N = W * H;
   const top = new Int32Array(N).fill(-1), near = new Int32Array(N).fill(-1);
   const topInv = new Float64Array(N), nearInv = new Float64Array(N);   // 1/d of the winning face there
@@ -54,20 +73,50 @@ export function sortCheck(faces, w, h, { label = (f, k) => `face ${k}`, step = 1
       }
     }
   });
-  const mask = new Uint8Array(N), count = new Map(), names = new Map();
-  const name = k => { if (!names.has(k)) names.set(k, label(faces[k], k)); return names.get(k); };
-  let covered = 0, wrong = 0;
-  for (let i = 0; i < N; i++) {
-    if (top[i] < 0) continue;
-    covered++;
-    if (top[i] === near[i] || 1 / topInv[i] - 1 / nearInv[i] <= eps) { mask[i] = 1; continue; }
+  return { W, H, N, top, near, topInv, nearInv };
+}
+
+/** The final image against the depth image, in part colours (part-colours.js): which part
+    should show at each pixel (the nearest face's) against whose colour is there — the whole
+    frame, the passes after the faces included. rgba: the canvas's pixels (getImageData(0, 0,
+    w, h).data); decode(r, g, b) → { part } | { pass, on } | null; group(part) → its group.
+    Only pixels inside a part are judged (every sample in `edge` around it the same part, and
+    one colour): the antialiased edges are left out. Wrong:
+      another part's colour            (a face painted over the one that should show)
+      a late pass's paint off its part (a decal, a window, a repaint where its part isn't seen)
+      nothing                          (a hole: the part should show, the background does)
+    → { judged, wrong, pairs: [{ shown, expected, px }], mask, w, h, step: 1 } */
+export function paintCheck(faces, w, h, rgba, { label = (f, k) => `face ${k}`, decode, group = p => p, edge = 1 } = {}) {
+  const { W, H, N, near } = _raster(faces, w, h, 1);
+  const names = new Map(), name = k => (k < 0 ? null : names.get(k) ?? (names.set(k, label(faces[k], k)), names.get(k)));
+  const part = new Array(N);
+  for (let i = 0; i < N; i++) part[i] = name(near[i]);
+  const mask = new Uint8Array(N), count = new Map();
+  let judged = 0, wrong = 0;
+  const px = i => (rgba[4 * i] << 16) | (rgba[4 * i + 1] << 8) | rgba[4 * i + 2];
+  for (let y = edge; y < H - edge; y++) for (let x = edge; x < W - edge; x++) {
+    const i = y * W + x, want = part[i], c = px(i);
+    let inside = true;
+    for (let dy = -edge; dy <= edge && inside; dy++) for (let dx = -edge; dx <= edge; dx++) {
+      const j = i + dy * W + dx;
+      if (part[j] !== want || px(j) !== c) { inside = false; break; }
+    }
+    if (!inside) continue;
+    const got = decode(rgba[4 * i], rgba[4 * i + 1], rgba[4 * i + 2]);
+    if (want == null && !got) continue;   // sky
+    judged++;
+    let shown, ok;
+    if (!got) { shown = 'nothing'; ok = false; }
+    else if (got.part != null) { shown = got.part; ok = got.part === want; }
+    else { shown = `${got.pass} (on ${got.on})`; ok = want != null && group(want) === got.on; }
+    if (ok) { mask[i] = 1; continue; }
     wrong++; mask[i] = 2;
-    const key = name(top[i]) + '\u0000' + name(near[i]);
+    const key = shown + '\u0000' + (want ?? 'nothing');
     count.set(key, (count.get(key) ?? 0) + 1);
   }
-  const pairs = [...count].map(([k, px]) => { const [drawn, hidden] = k.split('\u0000'); return { drawn, hidden, px }; })
+  const pairs = [...count].map(([k, n]) => { const [shown, expected] = k.split('\u0000'); return { shown, expected, px: n }; })
     .sort((a, b) => b.px - a.px);
-  return { covered, wrong, pairs, mask, w: W, h: H, step };
+  return { judged, wrong, pairs, mask, w: W, h: H, step: 1 };
 }
 
 /* The views the check runs by default — the side camera round the aircraft, level, above and

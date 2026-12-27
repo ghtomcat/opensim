@@ -4,6 +4,10 @@
 import { S } from '../core/state.js';
 import { _r } from './outside-wb.js';   /* default fuselage radius — vtail placement fallback */
 import { _m15r } from './outside-mig15.js';
+import { partColoursOn, paintLate } from './part-colours.js';
+/* part colours (part-colours.js): who paints here — a decal belongs on its surface's part */
+const _ON = { vtail: 'tail', nose: 'fuselage', fuselage: 'fuselage', engine: 'nacelle', winglet: 'wing', noseband: 'fuselage' };
+const _owner = (pass, on) => { if (partColoursOn()) paintLate(pass, on); };
 
 /* ── Livery decals — SVG paths projected onto named surface group ─
    Per-face affine mapping: each visible face gets its own SVG→screen
@@ -25,6 +29,7 @@ export function _drawLiveryDecals(ctx, decals, pts, verts, FC_, F_, project, cam
   for (const decal of decals) {
     const cIdxVal = SURF[decal.surface];
     if (cIdxVal === undefined) continue;
+    _owner(`livery ${decal.surface}`, _ON[decal.surface] ?? 'fuselage');
     const cIdxList = Array.isArray(cIdxVal) ? cIdxVal : [cIdxVal];
     const vb = (decal.viewBox ?? '0 0 100 100').split(' ').map(Number);
     const [vbX, vbY, vbW, vbH] = vb;
@@ -612,8 +617,10 @@ export function drawMarkingsAndLivery(rc) {
     const _crossV = S.aircraft.livery.swissCrossV ?? 0.5;
     const _vsFront = (a, b, c) => a && b && c &&
       Math.abs((b.x-a.x)*(c.y-a.y) - (b.y-a.y)*(c.x-a.x)) > 0;
+    _owner('swiss cross', 'tail');
     if (!_hasVtailDecal && _vsFront(pts[_b+8], pts[_b+9], pts[_b+11]))
       _drawSwissCross(ctx, pts[_b+8], pts[_b+9], pts[_b+11], pts[_b+10], _crossV);   // v-stab
+    _owner('swiss cross', 'wing');
     if (_cpCamR > 0)
       _drawSwissCross(ctx, pts[_b+118], pts[_b+147], pts[_b+101], pts[_b+100]);  // R winglet
     if (_cpCamR < 0)
@@ -623,6 +630,7 @@ export function drawMarkingsAndLivery(rc) {
   /* Winglet logo (e.g. Edelweiss flower) — billboards the vtail decal's flower onto
      the near-side winglet. Enable with livery.wingletLogo. */
   if (S.aircraft?.livery?.wingletLogo && _wbGeo) {
+    _owner('winglet logo', 'wing');
     const _wlDec = S.aircraft.livery.decals?.find(d => d.surface === 'vtail');
     if (_wlDec?.elements) {
       const _wlVb = (_wlDec.viewBox ?? '0 0 50 50').split(' ').map(Number);
@@ -632,6 +640,7 @@ export function drawMarkingsAndLivery(rc) {
   }
 
   /* MiG-15 Polish markings: szachownica on V-stab + "602" painted on port fuselage */
+  _owner('markings', 'fuselage');
   if (isMig15) {
     _drawPolishRoundel(ctx, pts[142], pts[143], pts[145], pts[144]);
 
@@ -690,6 +699,7 @@ export function drawMarkingsAndLivery(rc) {
      on whichever side of the fin faces the camera. Drawn after the livery so the gap
      reads on top of any tail decal. Rudder quad = hinge→TE corners of the v-stab airfoil
      (+Y: b+162,164,170,168 / -Y: b+163,169,171,165). */
+  _owner('rudder gap', 'tail');
   if (_wbGeo) {
     const _ruOutline = (a, b, c, d) => {
       const P = [pts[a], pts[b], pts[c], pts[d]];
@@ -718,6 +728,7 @@ export function drawMarkingsAndLivery(rc) {
      fuselage geometry so it works for any WB/NB. European-style registrations
      ride below the window line; US (N-prefix) registrations sit above it. */
   if (S.aircraft?.registration && _wbGeo) {
+    _owner('registration', 'fuselage');
     const _rgR = _wbGeo.r, _rgReg = S.aircraft.registration;
     const _rgVbW = Math.max(48, _rgReg.length * 12);
     const _rgUS  = /^N/i.test(_rgReg);                    // US registration → above windows
@@ -742,6 +753,7 @@ export function drawMarkingsAndLivery(rc) {
      Near-side faces have avgD < camSide (they're between camera and fuselage centre).
      Far-side faces have avgD > camSide and must stay behind the fuselage — skip them. */
   if (_wbGeo && !wingView && camSide > 0) {
+    _owner('wing repaint', 'wing');
     for (const f of faces) {
       if (f.draw || (f.fc !== 1 && f.fc !== 9)) continue;
       if (f.avgD >= camSide) continue;

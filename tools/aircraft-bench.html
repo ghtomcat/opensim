@@ -9,7 +9,11 @@
   change something — for looking at the model and checking the painter's order
   (display/sort-check.js) without the sim's drift. Open it from the dev server:
     http://localhost:8080/tools/aircraft-bench.html?ac=a350
-  Keys: 1–8 the sort check's views, M the sort mask, C check every view.
+  Keys: 1–8 the sort check's views, M the sort mask, C check every view, P part colours.
+  Part colours (display/part-colours.js): every part in one flat colour, the passes after the
+  faces (livery, windows, repaints) in their own; the final image is checked against the depth
+  image (sort-check.js paintCheck), so paint from any pass that lands where it shouldn't shows —
+  with the mask on, in red.
   The URL keeps the aircraft and the settings (?ac=…&view=…), so a view can be shared.
 -->
 <style>
@@ -66,6 +70,7 @@
   <fieldset><legend>painter's order</legend>
     <div class="row"><label style="display:flex;margin:0"><input type="checkbox" id="mask"> mask (M)</label>
       <button id="check">check every view (C)</button></div>
+    <div class="row"><label style="display:flex;margin:0"><input type="checkbox" id="parts"> part colours (P)</label></div>
     <div id="result"></div>
   </fieldset>
   <div id="msg"></div>
@@ -74,7 +79,8 @@
 <script type="module">
 import { S } from '../core/state.js';
 import { drawAircraft, requestSortCheck, showSortMask, getOutsideView } from '../display/outside.js';
-import { sortCheck, SORT_VIEWS } from '../display/sort-check.js';
+import { sortCheck, paintCheck, paintMask, SORT_VIEWS } from '../display/sort-check.js';
+import { setPartColours, decode, GROUP } from '../display/part-colours.js';
 import { maxFlapStage } from '../core/flaps.js';
 
 /* the airliners the canvas builds from their data (outside-wb.js); others by ?ac= */
@@ -90,7 +96,7 @@ const st = {
   pitch: +(q.get('pitch') ?? 0), roll: +(q.get('roll') ?? 0),
   flaps: +(q.get('flaps') ?? 0), gear: +(q.get('gear') ?? 0), spoilers: +(q.get('spoilers') ?? 0),
   rollcmd: +(q.get('rollcmd') ?? 0), rudder: +(q.get('rudder') ?? 0), tod: +(q.get('tod') ?? 12),
-  mask: q.get('mask') === '1',
+  mask: q.get('mask') === '1', parts: q.get('parts') === '1',
 };
 let mode = SORT_VIEWS[st.view]?.mode ?? 2;
 
@@ -106,6 +112,31 @@ function applyState() {
   });
 }
 
+/* one frame in part colours: the final image against the depth image; with the mask, its
+   wrong pixels in red over it */
+let paintResult = null;
+function partsFrame() {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  applyState();
+  let got = null;
+  requestSortCheck(x => { got = x; });
+  showSortMask(null);
+  setPartColours(true);
+  try { drawAircraft(canvas, { mode, az: st.az, el: st.el, zoom: st.zoom, pitch: st.pitch, roll: st.roll }); }
+  finally { setPartColours(false); }
+  if (!got) return null;
+  const img = ctx.getImageData(0, 0, got.w, got.h).data;
+  paintResult = paintCheck(got.faces, got.w, got.h, img, { label: got.label, decode, group: p => GROUP[p] ?? p });
+  if (st.mask) paintMask(ctx, paintResult);
+  return paintResult;
+}
+function showPaint(r) {
+  $('result').innerHTML = !r ? '' : `<table><tr><th>shown</th><th>should be</th><th>px</th></tr>` +
+    r.pairs.slice(0, 12).map(p => `<tr><td>${p.shown}</td><td>${p.expected}</td><td class="n">${p.px}</td></tr>`).join('') + '</table>';
+}
 /* one frame: the canvas cleared to a sky, the aircraft over it; with the mask, checked first */
 function frame(check = st.mask) {
   const dpr = devicePixelRatio || 1;
@@ -150,12 +181,18 @@ function render() {
   for (const k of ['az', 'el', 'zoom', 'pitch', 'roll', 'flaps', 'gear', 'rollcmd', 'rudder', 'tod']) {
     $(k).value = st[k]; $(k).nextElementSibling.textContent = st[k];
   }
-  $('spoilers').value = st.spoilers; $('mask').checked = st.mask;
+  $('spoilers').value = st.spoilers; $('mask').checked = st.mask; $('parts').checked = st.parts;
   [...$('views').children].forEach((b, i) => b.classList.toggle('on', i === st.view));
-  const r = frame();
-  $('faces').textContent = r ? `${(100 * r.wrong / Math.max(1, r.covered)).toFixed(2)} % wrong` : '';
+  if (st.parts) {
+    const r = partsFrame();
+    $('faces').textContent = r ? `${(100 * r.wrong / Math.max(1, r.judged)).toFixed(2)} % painted wrong` : '';
+    showPaint(r);
+  } else {
+    const r = frame();
+    $('faces').textContent = r ? `${(100 * r.wrong / Math.max(1, r.covered)).toFixed(2)} % wrong` : '';
+  }
   const p = new URLSearchParams({ ac: st.ac, view: st.view, az: st.az, el: st.el, zoom: st.zoom, pitch: st.pitch, roll: st.roll,
-    flaps: st.flaps, gear: st.gear, spoilers: st.spoilers, rollcmd: st.rollcmd, rudder: st.rudder, tod: st.tod, mask: st.mask ? 1 : 0 });
+    flaps: st.flaps, gear: st.gear, spoilers: st.spoilers, rollcmd: st.rollcmd, rudder: st.rudder, tod: st.tod, mask: st.mask ? 1 : 0, parts: st.parts ? 1 : 0 });
   history.replaceState(null, '', `?${p}`);
 }
 
@@ -184,15 +221,17 @@ for (const k of ['az', 'el', 'zoom', 'pitch', 'roll', 'flaps', 'gear', 'rollcmd'
   $(k).oninput = e => { st[k] = +e.target.value; render(); };
 $('spoilers').onchange = e => { st.spoilers = +e.target.value; render(); };
 $('mask').onchange = e => { st.mask = e.target.checked; render(); };
+$('parts').onchange = e => { st.parts = e.target.checked; $('result').innerHTML = ''; render(); };
 $('check').onclick = checkAll;
 addEventListener('keydown', e => {
   if (e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey) return;
   if (e.key >= '1' && e.key <= String(SORT_VIEWS.length)) pickView(+e.key - 1);
   else if (e.key === 'm' || e.key === 'M') { st.mask = !st.mask; render(); }
   else if (e.key === 'c' || e.key === 'C') checkAll();
+  else if (e.key === 'p' || e.key === 'P') { st.parts = !st.parts; $('result').innerHTML = ''; render(); }
 });
 addEventListener('resize', () => render());
-window.bench = { S, st, render, checkAll, getOutsideView };   // for the console
+window.bench = { S, st, render, checkAll, getOutsideView, get paint() { return paintResult; } };   // for the console
 addEventListener('error', e => { msg.textContent = String(e.message ?? e); });
 loadAircraft(st.ac);
 </script>

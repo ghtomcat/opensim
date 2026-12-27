@@ -512,6 +512,17 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    list) in the eight views — the A350 also landing and with ground spoilers — against the
    limits in `tests/sort-order.baseline.json`, and guards every aircraft's geometry by a hash.
    A meant change is recorded with `UPDATE_BASELINE=1 node --test tests/sort-order.test.mjs`.
+   The sort check sees only the sorted faces; the passes painted after them (the livery
+   decals, the windows, the fan faces, an old near-wing repaint) it can't. **Part colours**
+   (`display/part-colours.js`, 2026-12-27) close that: every paint takes one flat colour
+   per owner — a face its part, a late pass "pass on group" (`paintLate('livery vtail',
+   'tail')`) — through a stand-in for the 2-D context, and `paintCheck` (sort-check.js)
+   reads the final image back against the depth image: wrong where a pixel shows another
+   part, a late pass's paint off its part, or nothing (a hole); antialiased edges are left
+   out. On the bench: P (with M, the wrong pixels red). Browser only — Node's context
+   paints nothing. First run (A350, view below): the wing repaint over the nacelle and
+   pylon, the tail decal over the fuselage, and from the front quarter the far fan faces
+   through the fuselage.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
