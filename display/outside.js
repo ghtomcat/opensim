@@ -1489,7 +1489,11 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
 
     /* Smooth shading: gradient across quad using per-vertex radial normals */
     let grad = null;
-    if (fi.length === 4) {
+    /* only where the radial normals are the surface's (the round body): elsewhere — the
+       nose turning forward, the wing, the nacelles — they'd light the face as a side panel */
+    const _fn = FN_[i], _ra = VN_[fi[0]], _rb = VN_[fi[1]];
+    const _radialOk = _fn && (_fn[0]*_ra[0] + _fn[1]*_ra[1] + _fn[2]*_ra[2]) > 0.95 && (_fn[0]*_rb[0] + _fn[1]*_rb[1] + _fn[2]*_rb[2]) > 0.95;
+    if (fi.length === 4 && _radialOk) {
       const rnL = rotateNormal(VN_[fi[0]]);
       const rnR = rotateNormal(VN_[fi[1]]);
       let brL = litBr(rnL[0], rnL[1], rnL[2], amb);
