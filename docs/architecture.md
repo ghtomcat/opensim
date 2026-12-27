@@ -490,7 +490,14 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    view. So the rule for parts that meet: nothing buried, nothing overlapping — one skin,
    or parts clipped to what they meet (the pylon is clipped to the nacelle and the wing's underside). The check is
    `display/sort-check.js` (the real frame, rasterized in painter's order and with a depth
-   buffer; `checkViews` runs eight fixed views through `setOutsideView`).
+   buffer; `checkViews` runs eight fixed views through `setOutsideView`). Without the sim:
+   `drawAircraft(canvas, { pitch, roll, view })` (outside.js) draws the aircraft alone;
+   `tools/aircraft-bench.html` sets the state it reads (pose, flaps, gear, spoilers) and checks
+   every view at once; `tests/sort-order.test.mjs` draws each data-built airliner in Node
+   (`tests/canvas-stub.mjs`: a context that does nothing — what is checked is the sorted face
+   list) in the eight views — the A350 also landing and with ground spoilers — against the
+   limits in `tests/sort-order.baseline.json`, and guards every aircraft's geometry by a hash.
+   A meant change is recorded with `UPDATE_BASELINE=1 node --test tests/sort-order.test.mjs`.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
