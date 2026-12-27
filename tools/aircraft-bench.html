@@ -9,7 +9,7 @@
   change something — for looking at the model and checking the painter's order
   (display/sort-check.js) without the sim's drift. Open it from the dev server:
     http://localhost:8080/tools/aircraft-bench.html?ac=a350
-  Keys: 1–8 the sort check's views, M the sort mask, C check every view, P part colours.
+  Keys: 1–9 the sort check's views, M the sort mask, C check every view, P part colours.
   Part colours (display/part-colours.js): every part in one flat colour, the passes after the
   faces (livery, windows, repaints) in their own; the final image is checked against the depth
   image (sort-check.js paintCheck), so paint from any pass that lands where it shouldn't shows —
@@ -46,7 +46,7 @@
   <fieldset><legend>aircraft</legend>
     <div class="row"><select id="ac"></select> <span id="faces"></span></div>
   </fieldset>
-  <fieldset><legend>view (1–8)</legend>
+  <fieldset><legend>view (1–9)</legend>
     <div class="views" id="views"></div>
     <label>az <input type="range" id="az" min="-180" max="180" step="1"><output></output></label>
     <label>el <input type="range" id="el" min="-85" max="85" step="1"><output></output></label>

@@ -120,7 +120,7 @@ export function paintCheck(faces, w, h, rgba, { label = (f, k) => `face ${k}`, d
 }
 
 /* The views the check runs by default — the side camera round the aircraft, level, above and
-   below (Markus: from the side and below the engine floated), and the chase camera */
+   below (Markus: from the side and below the engine floated), the chase camera, and head-on */
 export const SORT_VIEWS = [
   { name: 'side',               mode: 2, az: 0,   el: 0 },
   { name: 'side, above',        mode: 2, az: 0,   el: 12 },
@@ -130,6 +130,7 @@ export const SORT_VIEWS = [
   { name: 'rear quarter, below',  mode: 2, az: -45, el: -15 },
   { name: 'rear quarter, above',  mode: 2, az: -45, el: 20 },
   { name: 'chase',              mode: 1, az: 0,   el: 12 },
+  { name: 'nose',               mode: 2, az: 90,  el: 0 },
 ];
 
 /** Run the check in each view, in the sim: O is the canvas module as the page imported it
