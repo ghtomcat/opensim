@@ -287,6 +287,17 @@ export function getOutsideView() {
   return { mode: _camMode, az: _orbitAz, el: _orbitEl, zoom: _orbitZoom, panX: _orbitPanX };
 }
 export function showSortMask(result) { _sortMask = result; }
+
+/** The aircraft alone, as the chase or side camera draws it — no terrain, no clouds, no label:
+    for a bench page and tests (tools/aircraft-bench.html, tests/sort-order.test.mjs). Draws over
+    what the canvas holds (the caller clears it). The view as setOutsideView takes it (fields left
+    out keep their value; mode 1 chase, 2 side); pitch and roll the aircraft's, degrees. Everything
+    else — the aircraft, its controls, gear, lights — the drawing reads from S, as in the sim. */
+export function drawAircraft(canvas, { pitch = 0, roll = 0, ...view } = {}) {
+  setOutsideView(view);
+  if (_camMode === 2) _sideWireframe(canvas, pitch, roll, _sideFrame());
+  else                _chaseWireframe(canvas, pitch, roll);
+}
 const _PART_COL = ['fuselage', 'wing', 'fin', 'stabiliser', 'engine', 'cockpit band', 'radome', 'reverser zone',
                    'cockpit glass', 'winglet', 'engine interior'];
 
@@ -454,19 +465,15 @@ function _renderChaseCam(canvas) {
   _drawOrbitalClouds(canvas.getContext('2d'), W, H, _chasePitch, _tcCAlt, _tcCLat, _tcCLon, _tcCHdg);
 
   const _useWowPitchC = S.wow && S.aircraft?.vehicleType !== 'rocket';
-  _drawWireframe(canvas, _useWowPitchC ? 0 : acP, _useWowPitchC ? 0 : acR, camBack, camUp, 0, false, _orbitAz, _orbitEl, _orbitPanX);
+  _chaseWireframe(canvas, _useWowPitchC ? 0 : acP, _useWowPitchC ? 0 : acR);
   _drawLabel(canvas, `CHASE CAM  Az:${_orbitAz.toFixed(0)}  El:${_orbitEl.toFixed(1)}  Z:${_orbitZoom.toFixed(2)}  PanX:${_orbitPanX.toFixed(0)}`);
 }
 
 /* ── Side cam (starboard) ─────────────────────────────────────── */
-function _renderSideCam(canvas) {
-  const hdgRad   = (S.hdg  ?? 0) * DEG;
-  const _isSS    = S.aircraft?.id === 'starship';
-  const acP      = (_isSS && S.rocketSECO) ? (S.starshipBodyPitch ?? S.pitch ?? 0) : (S.pitch ?? 0);
-  const acR      = S.aircraft?.vehicleType === 'rocket' ? (S.rocketRoll ?? 0) : (S.roll ?? 0);
-  const cosLat   = Math.cos((S.lat ?? 47) * DEG);
-  const rightRad = hdgRad + Math.PI / 2;
-
+/* The side cam's framing — shared by the camera (terrain + wireframe) and drawAircraft()
+   (the wireframe alone): the distance, the orbit split between the terrain camera and the
+   wireframe, the wireframe's elevation */
+function _sideFrame() {
   /* For rockets, scale camera distance with altitude so the globe stays
      in frame — at 175 km orbit this gives ~24 nm side / ~5 nm up.     */
   const isRocket = S.aircraft?.vehicleType === 'rocket';
@@ -498,6 +505,26 @@ function _renderSideCam(canvas) {
   }
   // Aircraft: swing terrain camera with user orbit (opposite sign: +az → toward nose)
   if (!isRocket) terrainOrbit -= _orbitAz;
+  /* Wireframe El: aircraft with chaseCamOrbit use fixed 12° so chase-calibrated El doesn't bleed here */
+  const scEl = (isRocket && S.aircraft?.chaseCamOrbit) ? 12 : _orbitEl;   // wireframe El tracks the terrain El
+  return { isRocket, sideDist, sideUp, renderOrbit, sideOrbitAz, terrainOrbit, scEl, fixed: _acFixed };
+}
+function _sideWireframe(canvas, acP, acR, f) {
+  _drawWireframe(canvas, acP, acR + f.renderOrbit, 0, f.sideUp, f.sideDist, false, f.sideOrbitAz, f.scEl, 0, f.fixed);
+}
+function _chaseWireframe(canvas, acP, acR) {
+  _drawWireframe(canvas, acP, acR, CHASE_BACK, CHASE_UP, 0, false, _orbitAz, _orbitEl, _orbitPanX);
+}
+
+function _renderSideCam(canvas) {
+  const hdgRad   = (S.hdg  ?? 0) * DEG;
+  const _isSS    = S.aircraft?.id === 'starship';
+  const acP      = (_isSS && S.rocketSECO) ? (S.starshipBodyPitch ?? S.pitch ?? 0) : (S.pitch ?? 0);
+  const acR      = S.aircraft?.vehicleType === 'rocket' ? (S.rocketRoll ?? 0) : (S.roll ?? 0);
+  const cosLat   = Math.cos((S.lat ?? 47) * DEG);
+  const rightRad = hdgRad + Math.PI / 2;
+  const _sf = _sideFrame();
+  const { isRocket, sideDist, sideUp, terrainOrbit } = _sf;
 
   /* Terrain camera: elevation follows the orbit drag for aircraft (tilt up/down to view
      from above/below); rockets keep the fixed 12°. Heading-relative for aircraft (so
@@ -530,11 +557,9 @@ function _renderSideCam(canvas) {
   const W = canvas.width, H = canvas.height;
   _drawOrbitalClouds(canvas.getContext('2d'), W, H, _sidePitch, _tcSAlt, _tcSLat, _tcSLon, _tcSHdg);
 
-  /* Wireframe: rockets: _orbitAz rolls body; aircraft: _orbitAz orbits camera via sideOrbitAz.
-     El: aircraft with chaseCamOrbit use fixed 12° so chase-calibrated El doesn't bleed here. */
+  /* Wireframe: rockets: _orbitAz rolls body; aircraft: _orbitAz orbits camera via sideOrbitAz */
   const _useWowPitch = S.wow && S.aircraft?.vehicleType !== 'rocket';
-  const _scEl = (isRocket && S.aircraft?.chaseCamOrbit) ? 12 : _orbitEl;   // wireframe El tracks the terrain El
-  _drawWireframe(canvas, _useWowPitch ? 0 : acP, (_useWowPitch ? 0 : acR) + renderOrbit, 0, sideUp, sideDist, false, sideOrbitAz, _scEl, 0, _acFixed);
+  _sideWireframe(canvas, _useWowPitch ? 0 : acP, _useWowPitch ? 0 : acR, _sf);
   _drawLabel(canvas, 'SIDE CAM');
   if (S.paused) _drawPauseOverlay(canvas);
 }
