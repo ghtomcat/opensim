@@ -445,9 +445,16 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
      the flap's surface from the spoilers' trailing edge round its nose to the cove's lip,
      the cove lip's upper side and edges, and each spoiler's underside lie 5–20 cm under
      the closed spoilers, and the canvas painted them over the spoilers. The builder lists
-     them (`covered` [{ face, spoilers, side }] — for each, the spoiler panels whose closing
+     them (`covered` [{ face, by, side, flap }] — for each, the spoiler panels whose closing
      covers it); the canvas leaves a face out while the flap is in and none of its panels
      stands up (> 0.5°). The geometry is unchanged: the WebGL view draws them all.
+     The same rule holds for every hinged surface (ailerons, elevator, rudder; 2026-12-27):
+     its nose, the rear spar before it, its end caps and the neighbour's faces they cover
+     sit inside the section at neutral; the canvas painted the stabiliser's rear spar over
+     the elevator from the chase view. They go into `covered` with the surface's name (`by`;
+     `flap: true` marks the bay's, which the flap opens too) and are left out while that
+     surface stands within 0.5° of neutral — for the spoilers how far they stand up, for the
+     others the commanded deflection.
 
    The builder makes the flap a closed aerofoil from its nose to the trailing edge, cuts
    the wing back to a cove where the nose sits, and lays the spoiler panels over it. The

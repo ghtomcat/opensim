@@ -42,8 +42,10 @@
 
    Returns { V, F, FC, E, hinges, outline } — outline per side the root and tip LE/TE
    points, and root { up, lo }: the root section's points LE → TE (seated, as built);
-   covered [{ face, spoilers, side }]: the flap bay's faces seen only when it opens — while
-   the flap is in and those spoiler panels down, they lie under the spoilers and the cove;
+   covered [{ face, by, side, flap? }]: faces seen only when a surface moves — inside the
+   section while the surfaces `by` stand neutral (and, flap, the flap is in): a hinged
+   surface's nose, the rear spar before it, its end caps and the faces they cover; the flap
+   bay's faces under the spoilers and the cove;
    hinges [{ name, kind?, side, a, b, idx, rim, chord }]: the axis a → b (a positive turn
    about it moves the trailing edge down — a fin's to the left, −y), the vertices that
    turn, and rim { up, lo }: the surface's outline on each face (root hinge, root TE,
@@ -124,6 +126,9 @@ export function buildLiftingSurface(spec, opts = {}) {
     }
     F.push(nx * out[0] + ny * out[1] + nz * out[2] < 0 ? [...idx].reverse() : idx); FC.push(c);
   };
+  /* the face just made is seen only when one of the surfaces `by` moves (or, `flap`, the flap
+     runs out): inside the section while they stand neutral — `covered`, for the canvas */
+  const hidden = (by, sg, flap = false) => covered.push({ face: F.length - 1, by, side: sg, ...(flap ? { flap: true } : {}) });
 
   for (const sg of mirror ? [1, -1] : [1]) {
     /* the section points of station p at chord index k: upper (+1) / lower (−1) */
@@ -186,7 +191,8 @@ export function buildLiftingSurface(spec, opts = {}) {
           face([up[i][k], up[i][k + 1], up[i + 1][k + 1], up[i + 1][k]], UP);
           face([lo[i][k], lo[i][k + 1], lo[i + 1][k + 1], lo[i + 1][k]], DN);
         }
-        face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);
+        face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);   // under the spoiler's hinge
+        hidden([s.name], sg, true);
         continue;
       }
       for (let k = 0; k < kEnd; k++) {
@@ -200,7 +206,9 @@ export function buildLiftingSurface(spec, opts = {}) {
           face(k + 1 === K ? [L0[k], L0[K], L1[K], L1[k]] : [L0[k], L0[k + 1], L1[k + 1], L1[k]], DN);
         }
         face([up[i][kh], up[i + 1][kh], lo[i + 1][kh], lo[i][kh]], AFT);   // the fixed part's rear spar
+        hidden([s.name], sg);
         face([U0[kh], U1[kh], L1[kh], L0[kh]], FWD);   // the surface's nose
+        hidden([s.name], sg);
       }
     }
     /* a section's aft part (hinge → TE) as a polygon, of fixed or moving vertices */
@@ -210,14 +218,14 @@ export function buildLiftingSurface(spec, opts = {}) {
       const i0 = S.findIndex(p => Math.abs(p.y - s.y0) < 1e-9), i1 = S.findIndex(p => Math.abs(p.y - s.y1) < 1e-9);
       /* this surface's moving vertices, station by station */
       if (s.open) {   // a bay's end: the fixed neighbour's face it uncovers (none between two)
-        if (i0 > 0 && !stripOf(i0 - 1)?.open) face(aftPoly(up, lo, i0), OUT);
-        if (i1 < S.length - 1 && !stripOf(i1)?.open) face(aftPoly(up, lo, i1), IN);
+        if (i0 > 0 && !stripOf(i0 - 1)?.open) { face(aftPoly(up, lo, i0), OUT); hidden([s.name], sg, true); }
+        if (i1 < S.length - 1 && !stripOf(i1)?.open) { face(aftPoly(up, lo, i1), IN); hidden([s.name], sg, true); }
         continue;
       }
       const mu = S.map((_, i) => muAll[i].get(s)), ml = S.map((_, i) => mlAll[i].get(s));
       /* the ends: the surface's own cap, and the fixed neighbour's face it uncovers */
-      if (i0 > 0) { face(aftPoly(mu, ml, i0), IN); face(aftPoly(up, lo, i0), OUT); }
-      if (i1 < S.length - 1) { face(aftPoly(mu, ml, i1), OUT); face(aftPoly(up, lo, i1), IN); }
+      if (i0 > 0) { face(aftPoly(mu, ml, i0), IN); hidden([s.name], sg); face(aftPoly(up, lo, i0), OUT); hidden([s.name], sg); }
+      if (i1 < S.length - 1) { face(aftPoly(mu, ml, i1), OUT); hidden([s.name], sg); face(aftPoly(up, lo, i1), IN); hidden([s.name], sg); }
       /* the hinge: its axis at mid-thickness through the end stations, oriented so a
          positive turn moves the trailing edge down; the vertices that turn */
       const mid = i => V[mu[i][kh]].map((v, n) => (v + V[ml[i][kh]][n]) / 2);
@@ -351,7 +359,7 @@ function flapBay({ sg, V, E, F, face, hinges, covered, at, st0, bayFlaps, spoile
         const m = q.reduce((s, j) => s.map((v, n) => v + V[j][n] / 4), [0, 0, 0]);
         face(q, m.map((v, n) => v - c[n]));
         const by = hide?.(i, k, k1);
-        if (by) covered.push({ face: F.length - 1, spoilers: by, side: sg });
+        if (by) covered.push({ face: F.length - 1, by, side: sg, flap: true });
       }
     }
     face(idx[0], [0, -sg, 0]); face(idx.at(-1), [0, sg, 0]);

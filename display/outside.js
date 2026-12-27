@@ -954,14 +954,22 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
     for (const h of _wbSurf) if (h.kind === 'spoiler')
       splUp.set(h, smooth(`spoiler:${h.panel}:${h.side}`, spoilerUp(S.aircraft?.spoilers, h.panel, h.side, _splSt), 0.15));
     const splAny  = [...splUp.values()].some(v => v > 0.05);
-    /* The flap bay's faces under the spoilers (lifting-surface.js `covered`): with the flap in
-       and the panels over them down they can't be seen — and the canvas, with no depth buffer,
-       would paint them over the spoilers. Left out until the bay opens. */
-    if (_wbGeo.covered?.length && !(flap > 0.001)) {
-      const up = new Map([...splUp].map(([h, v]) => [`${h.name}:${h.side}`, v]));
+    /* Faces seen only when a surface moves (lifting-surface.js `covered`): a hinged surface's
+       nose and the rear spar before it, its end caps, the flap bay under the spoilers. While
+       the surfaces over them stand neutral (and the flap is in, for the bay's) they lie inside
+       the section — and the canvas, with no depth buffer, would paint them over the skin. */
+    if (_wbGeo.covered?.length) {
+      const moved = new Map();   // `${name}:${side}` → how far it stands from neutral, degrees
+      for (const [h, v] of splUp) moved.set(`${h.name}:${h.side}`, v);
+      for (const h of _wbSurf) {
+        if (h.name === 'elevator') moved.set(`${h.name}:${h.side}`, Math.abs(elevCmd * 20));
+        else if (h.name === 'rudder') moved.set(`${h.name}:${h.side}`, Math.abs(rudCmd * rudMax));
+        else if (h.kind === 'aileron') moved.set(`${h.name}:${h.side}`, Math.abs(rollCmd * ailMax));
+      }
+      const flapOut = flap > 0.001;
       _bayHidden = new Set();
       for (const c of _wbGeo.covered)
-        if (!c.spoilers.some(n => (up.get(`${n}:${c.side}`) ?? 0) > 0.5)) _bayHidden.add(c.face);
+        if (!(c.flap && flapOut) && !c.by.some(n => (moved.get(`${n}:${c.side}`) ?? 0) > 0.5)) _bayHidden.add(c.face);
     }
     if (flap > 0 || splAny || Math.abs(ailCmd) > 0.02 || sb === 2 || Math.abs(elevCmd) > 0.02 || Math.abs(rudCmd) > 0.01 || Math.abs(rollCmd) > 0.005) {
       verts = _wbGeo.V_.map(v => v.slice());
