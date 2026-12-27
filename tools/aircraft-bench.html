@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenSim — aircraft bench</title>
+<!--
+  The canvas renderer's aircraft alone: no mission, no physics, no terrain. The page owns the
+  state the drawing reads (S.aircraft, the controls, the gear), so a frame is the same until you
+  change something — for looking at the model and checking the painter's order
+  (display/sort-check.js) without the sim's drift. Open it from the dev server:
+    http://localhost:8080/tools/aircraft-bench.html?ac=a350
+  Keys: 1–8 the sort check's views, M the sort mask, C check every view.
+  The URL keeps the aircraft and the settings (?ac=…&view=…), so a view can be shared.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #1b1f24; color: #d7dde4; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+  body { display: flex; }
+  #stage { flex: 1; position: relative; }
+  #outside-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #panel { width: 300px; padding: 10px 12px; overflow-y: auto; background: #13161a; border-left: 1px solid #2a3038; }
+  h1 { font-size: 13px; margin: 0 0 8px; font-weight: 600; }
+  fieldset { border: 1px solid #2a3038; margin: 0 0 10px; padding: 6px 8px 8px; }
+  legend { color: #8b96a3; padding: 0 4px; }
+  label { display: grid; grid-template-columns: 78px 1fr 46px; align-items: center; gap: 6px; margin: 3px 0; }
+  label output { text-align: right; color: #9fb3c8; }
+  select, button { font: inherit; background: #222831; color: #d7dde4; border: 1px solid #39424d; border-radius: 3px; padding: 2px 6px; }
+  button { cursor: pointer; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .views button.on { background: #2f4b66; border-color: #4f7aa3; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+  td, th { padding: 1px 4px; text-align: left; border-bottom: 1px solid #242a31; vertical-align: top; }
+  th { color: #8b96a3; font-weight: normal; }
+  td.n { text-align: right; }
+  #msg { color: #e0a060; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="outside-canvas"></canvas></div>
+<div id="panel">
+  <h1>Aircraft bench</h1>
+  <fieldset><legend>aircraft</legend>
+    <div class="row"><select id="ac"></select> <span id="faces"></span></div>
+  </fieldset>
+  <fieldset><legend>view (1–8)</legend>
+    <div class="views" id="views"></div>
+    <label>az <input type="range" id="az" min="-180" max="180" step="1"><output></output></label>
+    <label>el <input type="range" id="el" min="-85" max="85" step="1"><output></output></label>
+    <label>zoom <input type="range" id="zoom" min="0.3" max="3" step="0.05"><output></output></label>
+  </fieldset>
+  <fieldset><legend>aircraft pose</legend>
+    <label>pitch <input type="range" id="pitch" min="-20" max="20" step="0.5"><output></output></label>
+    <label>roll <input type="range" id="roll" min="-60" max="60" step="1"><output></output></label>
+  </fieldset>
+  <fieldset><legend>configuration</legend>
+    <label>flaps <input type="range" id="flaps" min="0" max="3" step="0.1"><output></output></label>
+    <label>gear <input type="range" id="gear" min="0" max="1" step="0.05"><output></output></label>
+    <label>spoilers <select id="spoilers">
+      <option value="0">retracted</option><option value="1">speed brake 1</option>
+      <option value="2">full (air)</option><option value="3">full, on the ground</option>
+    </select><span></span></label>
+    <label>roll cmd <input type="range" id="rollcmd" min="-1" max="1" step="0.05"><output></output></label>
+    <label>rudder <input type="range" id="rudder" min="-1" max="1" step="0.05"><output></output></label>
+    <label>time <input type="range" id="tod" min="0" max="24" step="0.25"><output></output></label>
+  </fieldset>
+  <fieldset><legend>painter's order</legend>
+    <div class="row"><label style="display:flex;margin:0"><input type="checkbox" id="mask"> mask (M)</label>
+      <button id="check">check every view (C)</button></div>
+    <div id="result"></div>
+  </fieldset>
+  <div id="msg"></div>
+</div>
+
+<script type="module">
+import { S } from '../core/state.js';
+import { drawAircraft, requestSortCheck, showSortMask, getOutsideView } from '../display/outside.js';
+import { sortCheck, SORT_VIEWS } from '../display/sort-check.js';
+import { maxFlapStage } from '../core/flaps.js';
+
+/* the airliners the canvas builds from their data (outside-wb.js); others by ?ac= */
+const AIRLINERS = ['a350', 'a340', 'a220', 'b777-300er', 'b737', 'b737max9', 'e190', 'dc8'];
+const $ = id => document.getElementById(id);
+const canvas = $('outside-canvas'), msg = $('msg');
+const q = new URLSearchParams(location.search);
+
+/* the state the drawing reads — the page's own, nothing moves it */
+const st = {
+  ac: q.get('ac') ?? 'a350', view: +(q.get('view') ?? 0),
+  az: +(q.get('az') ?? SORT_VIEWS[0].az), el: +(q.get('el') ?? SORT_VIEWS[0].el), zoom: +(q.get('zoom') ?? 1),
+  pitch: +(q.get('pitch') ?? 0), roll: +(q.get('roll') ?? 0),
+  flaps: +(q.get('flaps') ?? 0), gear: +(q.get('gear') ?? 0), spoilers: +(q.get('spoilers') ?? 0),
+  rollcmd: +(q.get('rollcmd') ?? 0), rudder: +(q.get('rudder') ?? 0), tod: +(q.get('tod') ?? 12),
+  mask: q.get('mask') === '1',
+};
+let mode = SORT_VIEWS[st.view]?.mode ?? 2;
+
+function applyState() {
+  const sp = st.spoilers;
+  Object.assign(S, {
+    lat: 47, lon: 8, alt: 10000, fieldElev: 0, hdg: 0, hdgT: 0, pitch: st.pitch, roll: st.roll, rollT: st.roll,
+    wow: sp === 3, groundRollT: sp === 3 ? 5 : 0, speedBrake: Math.min(sp, 2),
+    flaps: Math.round(st.flaps), flapPos: st.flaps, gear: st.gear > 0.5, gearAnim: st.gear,
+    rollRate: st.rollcmd * (S.aircraft?.handling?.rollRate ?? 30), rudder: st.rudder, rudderTrim: 0, tacRudder: 0,
+    engineState: 'off', thrustReverser: false, paused: true,
+    mission: { ...(S.mission ?? {}), timeOfDay: st.tod },
+  });
+}
+
+/* one frame: the canvas cleared to a sky, the aircraft over it; with the mask, checked first */
+function frame(check = st.mask) {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = canvas.offsetWidth * dpr; canvas.height = canvas.offsetHeight * dpr;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  g.addColorStop(0, '#5f97c9'); g.addColorStop(1, '#a9c6de');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  applyState();
+  let result = null;
+  if (check) requestSortCheck(({ faces, w, h, label }) => { result = sortCheck(faces, w, h, { label, eps: 5e-5 }); });
+  showSortMask(null);
+  drawAircraft(canvas, { mode, az: st.az, el: st.el, zoom: st.zoom, pitch: st.pitch, roll: st.roll });
+  if (check && result) {   // the mask is painted by the frame itself: once more, with it
+    showSortMask(result);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawAircraft(canvas, { mode, az: st.az, el: st.el, zoom: st.zoom, pitch: st.pitch, roll: st.roll });
+    showSortMask(null);
+  }
+  return result;
+}
+
+/* every sort view, the configuration as set: share wrong and the worst pairs */
+function checkAll() {
+  const rows = SORT_VIEWS.map(v => {
+    let r = null;
+    requestSortCheck(({ faces, w, h, label }) => { r = sortCheck(faces, w, h, { label, eps: 5e-5 }); });
+    mode = v.mode;
+    applyState();
+    drawAircraft(canvas, { mode: v.mode, az: v.az, el: v.el, zoom: 1, pitch: st.pitch, roll: st.roll });
+    return { v, r };
+  });
+  mode = SORT_VIEWS[st.view]?.mode ?? mode;
+  render();
+  $('result').innerHTML = '<table><tr><th>view</th><th>%</th><th>worst</th></tr>' + rows.map(({ v, r }) =>
+    `<tr><td>${v.name ?? v.label}</td><td class="n">${r ? (100 * r.wrong / Math.max(1, r.covered)).toFixed(2) : '—'}</td>` +
+    `<td>${r ? r.pairs.slice(0, 3).map(p => `${p.drawn}&gt;${p.hidden} ${p.px}`).join('<br>') : ''}</td></tr>`).join('') + '</table>';
+  console.table(rows.map(({ v, r }) => ({ view: v.name ?? v.label, share: r && +(100 * r.wrong / Math.max(1, r.covered)).toFixed(2), pairs: r?.pairs.slice(0, 4).map(p => `${p.drawn}>${p.hidden} ${p.px}`).join(', ') })));
+}
+
+function render() {
+  for (const k of ['az', 'el', 'zoom', 'pitch', 'roll', 'flaps', 'gear', 'rollcmd', 'rudder', 'tod']) {
+    $(k).value = st[k]; $(k).nextElementSibling.textContent = st[k];
+  }
+  $('spoilers').value = st.spoilers; $('mask').checked = st.mask;
+  [...$('views').children].forEach((b, i) => b.classList.toggle('on', i === st.view));
+  const r = frame();
+  $('faces').textContent = r ? `${(100 * r.wrong / Math.max(1, r.covered)).toFixed(2)} % wrong` : '';
+  const p = new URLSearchParams({ ac: st.ac, view: st.view, az: st.az, el: st.el, zoom: st.zoom, pitch: st.pitch, roll: st.roll,
+    flaps: st.flaps, gear: st.gear, spoilers: st.spoilers, rollcmd: st.rollcmd, rudder: st.rudder, tod: st.tod, mask: st.mask ? 1 : 0 });
+  history.replaceState(null, '', `?${p}`);
+}
+
+async function loadAircraft(id) {
+  msg.textContent = '';
+  const res = await fetch(`../aircraft/${id}.json?v=${Date.now()}`);
+  if (!res.ok) { msg.textContent = `aircraft/${id}.json: ${res.status}`; return; }
+  S.aircraft = await res.json();
+  $('flaps').max = maxFlapStage(S.aircraft);
+  st.flaps = Math.min(st.flaps, maxFlapStage(S.aircraft));
+  render();
+}
+
+/* the controls */
+for (const id of AIRLINERS.includes(st.ac) ? AIRLINERS : [st.ac, ...AIRLINERS])
+  $('ac').add(new Option(id, id, false, id === st.ac));
+$('ac').onchange = e => { st.ac = e.target.value; loadAircraft(st.ac); };
+SORT_VIEWS.forEach((v, i) => {
+  const b = document.createElement('button');
+  b.textContent = `${i + 1} ${v.name ?? v.label}`;
+  b.onclick = () => pickView(i);
+  $('views').append(b);
+});
+function pickView(i) { const v = SORT_VIEWS[i]; st.view = i; mode = v.mode; st.az = v.az; st.el = v.el; st.zoom = 1; render(); }
+for (const k of ['az', 'el', 'zoom', 'pitch', 'roll', 'flaps', 'gear', 'rollcmd', 'rudder', 'tod'])
+  $(k).oninput = e => { st[k] = +e.target.value; render(); };
+$('spoilers').onchange = e => { st.spoilers = +e.target.value; render(); };
+$('mask').onchange = e => { st.mask = e.target.checked; render(); };
+$('check').onclick = checkAll;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey) return;
+  if (e.key >= '1' && e.key <= String(SORT_VIEWS.length)) pickView(+e.key - 1);
+  else if (e.key === 'm' || e.key === 'M') { st.mask = !st.mask; render(); }
+  else if (e.key === 'c' || e.key === 'C') checkAll();
+});
+addEventListener('resize', () => render());
+window.bench = { S, st, render, checkAll, getOutsideView };   // for the console
+addEventListener('error', e => { msg.textContent = String(e.message ?? e); });
+loadAircraft(st.ac);
+</script>
+</body>
+</html>
