@@ -43,7 +43,7 @@ import {
   _f1MerlinF0, _f1MerlinF1, _f1MerlinV0, _f1MerlinV1
 } from './outside-space.js';
 import { _ssRocketCache_mut, _drawCSMOrbitDetail, _drawOrbitalClouds } from './outside-rocket.js';
-import { drawLandingGear } from './outside-gear-draw.js';
+import { drawLandingGear, collectGearDoorSeams } from './outside-gear-draw.js';
 import { partContext, partColoursOn, paintAs, paintLate, paintNone } from './part-colours.js';
 import { paintMask } from './sort-check.js';
 import { drawBoosterFaces, drawRocketPlumesAndNozzles, drawSVStageSepTumble,
@@ -1659,7 +1659,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   /* The livery decals, face by face (outside-livery.js collectDecals): painted right after
      their face below, so a decal takes its face's place in the order */
   /* and the fan blades on their disc, the windows and doors on their skin faces */
-  const _decalsAt = collectWindows(rc, collectFanFaces(rc, collectDecals(rc)));
+  const _decalsAt = collectGearDoorSeams(rc, collectWindows(rc, collectFanFaces(rc, collectDecals(rc))));
 
   /* Fill shaded faces */
   for (const f of faces) {

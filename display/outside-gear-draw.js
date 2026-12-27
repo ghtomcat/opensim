@@ -6,6 +6,49 @@ import { bodyLowerZ, fairingHalfWidth } from './belly-fairing.js';
 import { S } from '../core/state.js';
 import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
 import { wingPlanform } from './wing-planform.js';
+import { partColoursOn, paintLate } from './part-colours.js';
+
+/* The gear doors' seams (geo.gearDoorSeams, from gear.doors): each piece filed under the skin
+   face it lies on — the sink pattern of the decals and windows — so it is painted with its
+   face, clipped to it: a face culled or behind another takes its seam with it. The closed
+   doors' outline; the open state (bay, swinging doors) is drawn by the gear pass. */
+export function collectGearDoorSeams(rc, sink) {
+  const seams = rc.wbGeo?.gearDoorSeams;
+  if (!seams?.length || rc.isRocket) return sink;
+  const { ctx, pts, project, F_ } = rc;
+  const lw = Math.max(0.75, devicePixelRatio * 0.8);
+  const byFace = new Map();   // fi → [[a, b], …] screen segments
+  const add = (fi, a, b) => { if (!byFace.has(fi)) byFace.set(fi, []); byFace.get(fi).push([a, b]); };
+  for (const { pts: sp } of seams) {
+    let prev = null;
+    for (const q of sp) {
+      const s = project(q.p);
+      if (s && prev) { add(prev.fi, prev.s, s); if (q.fi !== prev.fi) add(q.fi, prev.s, s); }
+      prev = s ? { s, fi: q.fi } : null;
+    }
+  }
+  for (const [fi, segs] of byFace) {
+    const paint = () => {   // only a face that is painted builds its clip
+      const wp = F_[fi].map(vi => pts[vi]);
+      if (wp.length < 3 || wp.some(p => !p)) return;
+      const gx = wp.reduce((q, p) => q + p.x, 0) / wp.length, gy = wp.reduce((q, p) => q + p.y, 0) / wp.length;
+      const clip = wp.map(p => { const vx = p.x - gx, vy = p.y - gy, l = Math.hypot(vx, vy) || 1; return { x: p.x + vx / l * 0.6, y: p.y + vy / l * 0.6 }; });
+      if (partColoursOn()) paintLate('gear doors', 'fuselage');
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(clip[0].x, clip[0].y);
+      for (let k = 1; k < clip.length; k++) ctx.lineTo(clip[k].x, clip[k].y);
+      ctx.closePath(); ctx.clip();
+      ctx.beginPath();
+      for (const [a, b] of segs) { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+      ctx.strokeStyle = 'rgba(10,12,16,0.75)'; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.restore();
+    };
+    if (!sink.has(fi)) sink.set(fi, []);
+    sink.get(fi).push(paint);
+  }
+  return sink;
+}
+
 
 /* Draw a volumetric tire (far face + tread band + near face + hub).
    wc: world-space axle centre [x,y,z]. tR: tire radius. */
@@ -391,8 +434,10 @@ export function drawLandingGear(rc) {
   ];
   /* Closed bay-door panel seams — drawn when the gear is retracted so the door
      outlines stay visible on the belly (flush panels + dark border). When the gear
-     is out, the animated bay below (cutout + opening doors) draws instead. */
-  if (!isRocket && !_gearFixed && _gearP <= 0.01) {
+     is out, the animated bay below (cutout + opening doors) draws instead. An aircraft
+     with measured doors (gear.doors) paints their seams with the skin instead
+     (collectGearDoorSeams). */
+  if (!isRocket && !_gearFixed && _gearP <= 0.01 && !_wbGeo?.gearDoorSeams?.length) {
     const _dCol = 'rgba(228,230,234,0.96)';
     if (_mBay) {
       const _wL = _mTR * 2.8, _yIn = _gwR * 0.16, _yStr = _gwR * 0.90;

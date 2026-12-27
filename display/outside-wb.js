@@ -1254,7 +1254,10 @@ export function _buildWB(np, opts = {}) {
       ..._rootCut,                                                     // where the wing is
     ]);
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, fanDiscs, ey: np.ey, ez, wing: w, wzShift,
+  /* The gear doors' seams on the skin (gear.doors) — painted by the canvas with their faces */
+  const gearDoorSeams = np.gearDoors?.length ? _gearDoorSeams(np.gearDoors, V_, F_, FC_, parts) : null;
+
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, fanDiscs, gearDoorSeams, ey: np.ey, ez, wing: w, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
@@ -1387,6 +1390,7 @@ export function _acGeoFromJson(aircraft, baseNp) {
     profileMask:   _prof?.mask,
     cabinWindows:  jGeo.cabinWindows ?? null,
     cabinDoors:    jGeo.cabinDoors ?? null,
+    gearDoors:     aircraft.gear?.doors ?? null,
     cockpitPanels: _prof?.windows ? undefined : nose.cockpitPanels ?? baseNp.cockpitPanels,
     cockpitPanelR: nose.cockpitPanelR ?? baseNp.cockpitPanelR,
     cockpitMask:   _prof?.windows ? null : nose.cockpitMask ?? baseNp.cockpitMask ?? null,
@@ -1546,6 +1550,111 @@ function _cabinWindowSpots(cw, rings) {
     return { x, y: ry * Math.sin(t), z: cw.z + upMid * Math.sin(th), hw, hh: hArc * Math.sin(th) };
   });
 }
+/* The gear doors' seams (gear.doors): each door's edge as the side view draws it, (x, z),
+   put onto the skin on both sides — at station x, the outermost point of the skin's lower
+   half at height z. Each sample keeps the skin face it lies on, so the canvas paints every
+   piece with its face (culled with it, hidden with it). The drawing's belly and ours differ
+   by centimetres: the outline's ends lie on the belly line, so their offset to our keel is
+   spread along the outline. Skin: the tube's (and the skin cuts') fuselage and radome faces.
+   A door with `inboard` (NM from the centreline) is one of a pair that doesn't meet under
+   the keel: its edges stop at that line, and its inboard edge runs along it, closing the
+   outline. Returns [{ name, side, pts: [{ p: [x, y, z], fi }] }]. */
+function _gearDoorSeams(doors, V_, F_, FC_, parts) {
+  const tubeEnd = parts.length ? parts[0].from : F_.length;
+  const cutsFrom = parts.find(p => p.name === 'skin cuts')?.from ?? F_.length;
+  const skin = [];
+  for (let i = 0; i < F_.length; i++) {
+    if (i >= tubeEnd && i < cutsFrom) continue;
+    if (FC_[i] !== 0 && FC_[i] !== 6) continue;
+    const f = F_[i];
+    if (f.length < 3 || (f[0] === f[1] && f[1] === f[2])) continue;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity;
+    for (const v of f) { const q = V_[v]; x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); }
+    if (z0 < 0) skin.push({ i, f, x0, x1 });
+  }
+  /* the section of the skin's lower half at x on one side: segments [ya, za, yb, zb, fi] */
+  const section = (x, side) => {
+    const segs = [];
+    for (const { i, f, x0, x1 } of skin) {
+      if (x < x0 || x > x1) continue;
+      const hit = [];
+      for (let k = 0; k < f.length; k++) {
+        const a = V_[f[k]], b = V_[f[(k + 1) % f.length]];
+        if ((a[0] - x) * (b[0] - x) > 0 || a[0] === b[0]) continue;
+        const t = (x - a[0]) / (b[0] - a[0]);
+        hit.push([a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]);
+      }
+      if (hit.length < 2) continue;
+      const [p, q] = hit;
+      if (side * p[0] < -1e-9 && side * q[0] < -1e-9) continue;
+      if (p[1] > 0 && q[1] > 0) continue;
+      segs.push([p[0], p[1], q[0], q[1], i]);
+    }
+    return segs;
+  };
+  const keel = segs => segs.reduce((m, s) => Math.min(m, s[1], s[3]), Infinity);
+  /* the skin point at height z: the outermost crossing, or the lowest point below the keel */
+  const onSkin = (x, z, side, segs) => {
+    let best = null;
+    for (const [ya, za, yb, zb, fi] of segs) {
+      if ((za - z) * (zb - z) > 0 || za === zb) continue;
+      const y = ya + (z - za) / (zb - za) * (yb - ya);
+      if (!best || side * y > side * best.p[1]) best = { p: [x, y, z], fi };
+    }
+    if (best) return best;
+    return lowest(segs, x);
+  };
+  const lowest = (segs, x) => {
+    let best = null;
+    for (const [ya, za, yb, zb, fi] of segs)
+      for (const [y, zz] of [[ya, za], [yb, zb]])
+        if (!best || zz < best.p[2]) best = { p: [x, y, zz], fi };
+    return best;
+  };
+  /* the skin point of the lower half at lateral y (|y| = w on this side) */
+  const atY = (x, w, side, segs) => {
+    let best = null;
+    for (const [ya, za, yb, zb, fi] of segs) {
+      const y = side * w;
+      if ((ya - y) * (yb - y) > 0 || ya === yb) continue;
+      const z = za + (y - ya) / (yb - ya) * (zb - za);
+      if (!best || z < best.p[2]) best = { p: [x, y, z], fi };
+    }
+    return best;
+  };
+  const step = 0.1 / 1852;   // a sample every 10 cm along the outline
+  const out = [];
+  for (const { name, outline, inboard } of doors) {
+    if (!(outline?.length >= 2)) continue;
+    for (const side of [1, -1]) {
+      const e0 = outline[0], e1 = outline[outline.length - 1];
+      const off0 = e0[1] - keel(section(e0[0], side)), off1 = e1[1] - keel(section(e1[0], side));
+      const offAt = x => e1[0] === e0[0] ? off0 : off0 + (off1 - off0) * Math.min(1, Math.max(0, (x - e0[0]) / (e1[0] - e0[0])));
+      const pts = [];
+      for (let k = 0; k < outline.length - 1; k++) {
+        const [xa, za] = outline[k], [xb, zb] = outline[k + 1];
+        const n = Math.max(1, Math.ceil(Math.hypot(xb - xa, zb - za) / step));
+        for (let j = k === 0 ? 0 : 1; j <= n; j++) {
+          const x = xa + (xb - xa) * j / n, z = za + (zb - za) * j / n, segs = section(x, side);
+          let q = onSkin(x, z - offAt(x), side, segs);
+          if (q && inboard != null && side * q.p[1] < inboard) q = atY(x, inboard, side, segs) ?? q;
+          if (q) pts.push(q);
+        }
+      }
+      if (inboard != null && pts.length) {   // the inboard edge, from the outline's end back to its start
+        const xs = pts[pts.length - 1].p[0], xe = pts[0].p[0];
+        const n = Math.max(1, Math.ceil(Math.abs(xe - xs) / step));
+        for (let j = 1; j <= n; j++) {
+          const x = xs + (xe - xs) * j / n, q = atY(x, inboard, side, section(x, side));
+          if (q) pts.push(q);
+        }
+      }
+      out.push({ name, side, pts });
+    }
+  }
+  return out;
+}
+
 function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {
   const dT = 360 / N;
   const sides = [], vid = new Map();   // a (vF, t) point's vertex, shared by its pieces

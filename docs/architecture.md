@@ -551,6 +551,23 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    path, one upright placement on the winglet's flat upper part — both winglets, both
    faces); `livery.swissCross` (the late cross at fixed legacy vertices, which no longer
    fit the measured winglet) is off for it.
+   **The gear doors' seams, measured and on the skin (2026-12-27).** `gear.doors` holds
+   each door's edge as the DWG's side view draws it — `[x, z]` in the builder's frame,
+   its ends on the belly line (`scripts/dwg-gear-doors.py`; the A350's nose doors, split
+   at the step, and the main door's hat outline on the fairing). `_buildWB` puts the
+   outline onto the skin once (`_gearDoorSeams`): a sample every 10 cm, at its station the
+   outermost point of the skin's lower half at its height, both sides; each sample keeps
+   the skin face it lies on, and the drawing's few centimetres of belly offset are spread
+   along the outline from its ends. The canvas paints each piece with that face, clipped
+   to it (`collectGearDoorSeams`, outside-gear-draw.js) — no screen-box guess: a face
+   culled or behind another takes its seam with it. Closed doors are this outline only;
+   the floating closed panels are gone for an aircraft with `gear.doors`. A door with
+   `inboard` is one of a pair that doesn't meet under the keel: its edges stop at that
+   distance from the centreline and its inboard edge runs along it (the A350's main
+   doors, about a tyre diameter apart — from photos; the side view can't show it). The
+   open state (the bay, the swinging doors) is still the gear pass's; the main gear's leg
+   doors are not in the drawing. Cost within the bench's
+   noise (±1 ms).
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
