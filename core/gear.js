@@ -43,6 +43,25 @@ export function autobrake(level) {
 }
 registerCommand('autobrake', (level) => autobrake(level));
 
+/* ── The base sequence of the gear and its doors — one for every aircraft; an aircraft's data says only which
+   kind each door is (gear.doors[].leaves[].open — docs/architecture.md §3.4). Over the travel g (0 up … 1 down):
+   the doors open over the first DOOR_PHASE, the legs travel, and the 'moving' doors close again over the last
+   ('down' doors stay open while the gear is out); retraction runs it backwards. An aircraft without measured doors
+   (no leaves) moves its legs over the whole travel, as before. ── */
+export const DOOR_PHASE = 0.1;
+/** Does the aircraft's gear have measured doors (bays with leaves)? */
+export function hasDoorLeaves(ac) { return !!ac?.gear?.doors?.some(d => d.leaves?.length); }
+/** A door leaf's opening at travel g: 0 closed … 1 open. */
+export function leafOpen(open, g) {
+  const opening = Math.min(1, Math.max(0, g / DOOR_PHASE));
+  if (open === 'down') return opening;
+  return Math.min(opening, Math.max(0, (1 - g) / DOOR_PHASE));
+}
+/** The legs' travel at travel g: 0 up … 1 down and locked — they wait for the doors. */
+export function legTravel(ac, g) {
+  return hasDoorLeaves(ac) ? Math.min(1, Math.max(0, (g - DOOR_PHASE) / (1 - 2 * DOOR_PHASE))) : g;
+}
+
 /* ── The gear's travel — 12 s between up and down (core/physics.js calls it each tick). gearAnimStep(ac, st, dt) →
    { gearAnim } (0 up … 1 down), {} on a fixed gear ── */
 const GEAR_TIME = 12;

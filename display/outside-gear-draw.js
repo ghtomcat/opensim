@@ -4,21 +4,13 @@
    closures and the painter's faces list. */
 import { bodyLowerZ, fairingHalfWidth } from './belly-fairing.js';
 import { S } from '../core/state.js';
+import { leafOpen, legTravel } from '../core/gear.js';
 import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
 import { wingPlanform } from './wing-planform.js';
 import { partColoursOn, paintLate } from './part-colours.js';
 
-/* The gear doors' base sequence, the same for every aircraft — the data says only which
-   kind each leaf is (gear.doors[].leaves[].open): over the gear's travel g (0 up … 1 down)
-   the doors open over the first 10 %, the legs travel, and the 'moving' doors close again
-   over the last 10 % ('down' doors stay open while the gear is out). Retraction runs it
-   backwards. Returns 0 (closed) … 1 (open). */
-const DOOR_PHASE = 0.1, DOOR_ANGLE = Math.PI / 2;
-export function leafOpen(open, g) {
-  const opening = Math.min(1, Math.max(0, g / DOOR_PHASE));
-  if (open === 'down') return opening;
-  return Math.min(opening, Math.max(0, (1 - g) / DOOR_PHASE));
-}
+/* The base sequence (leafOpen, legTravel) is core/gear.js's — the gear system's. */
+const DOOR_ANGLE = Math.PI / 2;
 const _gearTravel = () => S.gearAnim ?? (S.gear ? 1 : 0);
 
 /* The open leaves as faces (geo.gearDoorLeaves): each leaf's skin panel turned rigidly about
@@ -433,6 +425,8 @@ export function drawLandingGear(rc) {
   const _gC   = S.aircraft?.gear ?? {};
   const _gwR  = _wbGeo?.r ?? _r;
   const _leafBays = new Set((_wbGeo?.gearDoorLeaves ?? []).map(l => l.name));
+  /* the legs' travel (core/gear.js): with measured doors they wait for them */
+  const _legP = _gearFixed ? 1 : legTravel(S.aircraft, _gearP);
   if (!isRocket) _pushDoorLeaves(rc);
   const _gNx  = _gC.nose?.x   ?? 0.009;
   const _gNl  = _gC.nose?.len ?? 0.0022;
@@ -503,11 +497,11 @@ export function drawLandingGear(rc) {
   ];
   const _animGV = _gearTires ? GV_ : [
     _gvDn[0],
-    _lerpV3([_gNx + _gNl * 0.75, 0, -_gwR * 0.5], _gvDn[1], _gearP),
+    _lerpV3([_gNx + _gNl * 0.75, 0, -_gwR * 0.5], _gvDn[1], _legP),
     _gvDn[2],
-    _lerpV3([_gMx,  _gMy * 0.08, -_gwR * 0.4], _gvDn[3], _gearP),
+    _lerpV3([_gMx,  _gMy * 0.08, -_gwR * 0.4], _gvDn[3], _legP),
     _gvDn[4],
-    _lerpV3([_gMx, -_gMy * 0.08, -_gwR * 0.4], _gvDn[5], _gearP),
+    _lerpV3([_gMx, -_gMy * 0.08, -_gwR * 0.4], _gvDn[5], _legP),
   ];
   /* Closed bay-door panel seams — drawn when the gear is retracted so the door
      outlines stay visible on the belly (flush panels + dark border). When the gear
@@ -779,7 +773,7 @@ export function drawLandingGear(rc) {
         /* Retracts forward + up like the nose leg: the wheel swings forward about the
            belly hinge (forward throw ≈ leg length, so the leg length stays ~constant). */
         const _cgFwd = _cgLen * 0.94, _cgUp = _cgLen * 0.31;
-        const _cgWhl = _lerpV3([_cgX + _cgFwd, 0, -_wbR + _cgUp], [_cgX, 0, -_wbR - _cgLen], _gearP);
+        const _cgWhl = _lerpV3([_cgX + _cgFwd, 0, -_wbR + _cgUp], [_cgX, 0, -_wbR - _cgLen], _legP);
         const _cgMid  = _lerpV3(_cgTop, _cgWhl, 0.75);
         const _cgColT = _lerpV3(_cgTop, _cgWhl, 0.67);
         pushTube3D(faces, _cgTop,  _cgMid, _mrU, _mrU, [70, 80, 96],    project, rotateNormal, litBr, 10, 0.16);

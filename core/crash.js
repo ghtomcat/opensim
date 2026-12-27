@@ -12,6 +12,7 @@
 
 import { vmoAt } from './limits.js';
 import { machOf } from './airdata.js';
+import { legTravel } from './gear.js';
 
 export const CRASH_VS_FPM   = -800;    // hard landing: touchdown VS below this → crash
 export const CRASH_OVERSPD  = 1.15;    // overspeed: above the limit (envelope.vne / vmo) × this factor → structural failure
@@ -47,7 +48,7 @@ export const CONTACT_RULES = [
     // effects (the belly's friction, no brakes or steering — issues.md, *Contact without consequence* step 3).
     check: (ac, before, { wow }) => {
       if (ac.fixedGear || before.wow || !wow) return null;
-      const pos = before.gearAnim ?? 1;
+      const pos = legTravel(ac, before.gearAnim ?? 1);   // the legs: locked before measured doors close
       if (pos >= 1) return null;
       const why = pos <= 0 ? 'GEAR UP' : `GEAR NOT LOCKED  (${Math.round(pos * 100)} % down)`;
       return { reason: `GEAR-UP LANDING  ${why}`, log: `GEAR-UP LANDING ${why.replace(/\s+/g, ' ')}` };

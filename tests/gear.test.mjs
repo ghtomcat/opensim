@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { S, setState } from '../core/state.js';
 import { command, commandNames } from '../core/commands.js';
-import '../core/gear.js';
+import { DOOR_PHASE, hasDoorLeaves, leafOpen, legTravel } from '../core/gear.js';
+import { readFileSync } from 'node:fs';
 
 const retractable = { id: 'test-jet' }, fixed = { id: 'test-c172', fixedGear: true };
 const at = (aircraft, gear, wow) => setState({ aircraft, gear, wow, prevGear: gear });
@@ -68,4 +69,20 @@ test('the parking brake: set, released; the same again is refused', () => {
   assert.equal(command('parkBrake', true, { source: 'click' }), true);   assert.equal(S.parkBrake, true);
   assert.equal(command('parkBrake', true), false);
   assert.equal(command('parkBrake', false), true);                       assert.equal(S.parkBrake, false);
+});
+
+test('the base sequence: doors open, the legs travel, the moving doors close — the legs wait only for measured doors', () => {
+  const a350 = JSON.parse(readFileSync(new URL('../aircraft/a350.json', import.meta.url), 'utf8'));
+  const a220 = JSON.parse(readFileSync(new URL('../aircraft/a220.json', import.meta.url), 'utf8'));
+  assert.equal(DOOR_PHASE, 0.1);
+  assert.equal(hasDoorLeaves(a350), true);
+  assert.equal(hasDoorLeaves(a220), false);
+  /* a 'moving' leaf: closed up and down, open in between */
+  assert.deepEqual([0, 0.05, 0.1, 0.5, 0.9, 0.95, 1].map(g => +leafOpen('moving', g).toFixed(3)), [0, 0.5, 1, 1, 1, 0.5, 0]);
+  /* a 'down' leaf: open whenever the gear is out */
+  assert.deepEqual([0, 0.05, 0.5, 1].map(g => +leafOpen('down', g).toFixed(3)), [0, 0.5, 1, 1]);
+  /* the legs: still while the doors open, down and locked before the moving doors close */
+  assert.deepEqual([0, 0.1, 0.5, 0.9, 1].map(g => +legTravel(a350, g).toFixed(3)), [0, 0, 0.5, 1, 1]);
+  /* without measured doors: the whole travel, as before */
+  assert.deepEqual([0, 0.1, 0.5, 0.9, 1].map(g => legTravel(a220, g)), [0, 0.1, 0.5, 0.9, 1]);
 });

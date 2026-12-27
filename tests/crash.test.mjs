@@ -46,6 +46,11 @@ test('gear-up landing: touching down with the gear up or still travelling crashe
                    [{ rule: 'gear-up-landing', severity: 'crash', reason: 'GEAR-UP LANDING  GEAR UP', log: 'GEAR-UP LANDING GEAR UP' }]);
   assert.equal(crash(a220, touch, { wow: false, gearAnim: 0.4 }).reason, 'GEAR-UP LANDING  GEAR NOT LOCKED  (40 % down)');
   assert.equal(crash(a220, touch, { wow: false, gearAnim: 1 }), null);                  // down and locked
+  /* measured doors (core/gear.js's base sequence): the legs lock before the doors close; the legs' travel is reported */
+  const a350 = load('a350');
+  assert.equal(crash(a350, touch, { wow: false, gearAnim: 0.95 }), null);              // legs locked, doors closing
+  assert.equal(crash(a350, touch, { wow: false, gearAnim: 0.5 }).reason, 'GEAR-UP LANDING  GEAR NOT LOCKED  (50 % down)');
+  assert.equal(crash(a350, touch, { wow: false, gearAnim: 0.05 }).reason, 'GEAR-UP LANDING  GEAR UP');   // doors opening
   assert.equal(crash(a220, touch, { wow: true, gearAnim: 0 }), null);                   // already on the wheels: no touchdown
   assert.equal(crash(a220, { ...touch, wow: false }, { wow: false, gearAnim: 0 }), null);   // still in the air
   assert.equal(crash(c172, touch, { wow: false, gearAnim: 0 }), null);                  // a fixed gear is always down
