@@ -8,6 +8,57 @@ import { _r, _GE, _WB_WING_DEFAULT } from './outside-wb.js';
 import { wingPlanform } from './wing-planform.js';
 import { partColoursOn, paintLate } from './part-colours.js';
 
+/* The gear doors' base sequence, the same for every aircraft — the data says only which
+   kind each leaf is (gear.doors[].leaves[].open): over the gear's travel g (0 up … 1 down)
+   the doors open over the first 10 %, the legs travel, and the 'moving' doors close again
+   over the last 10 % ('down' doors stay open while the gear is out). Retraction runs it
+   backwards. Returns 0 (closed) … 1 (open). */
+const DOOR_PHASE = 0.1, DOOR_ANGLE = Math.PI / 2;
+export function leafOpen(open, g) {
+  const opening = Math.min(1, Math.max(0, g / DOOR_PHASE));
+  if (open === 'down') return opening;
+  return Math.min(opening, Math.max(0, (1 - g) / DOOR_PHASE));
+}
+const _gearTravel = () => S.gearAnim ?? (S.gear ? 1 : 0);
+
+/* The open leaves as faces (geo.gearDoorLeaves): each leaf's skin panel turned rigidly about
+   its hinge, down and out, by the base sequence — real faces in the face list (part 'gear
+   doors'), both sides drawn (the door's inside shows when it turns away). */
+function _pushDoorLeaves(rc) {
+  const leaves = rc.wbGeo?.gearDoorLeaves;
+  if (!leaves?.length) return;
+  const { faces, project, rotateNormal, litBr, COL_ } = rc, g = _gearTravel(), col = COL_[0];
+  for (const lf of leaves) {
+    const o = leafOpen(lf.open, g);
+    if (o <= 0) continue;
+    const [h0, h1] = lf.hinge, ax = [h1[0] - h0[0], h1[1] - h0[1], h1[2] - h0[2]];
+    const al = Math.hypot(...ax) || 1, k = ax.map(v => v / al);
+    const rot = (p, th) => {   // Rodrigues: p about the hinge line by th
+      const v = [p[0] - h0[0], p[1] - h0[1], p[2] - h0[2]], c = Math.cos(th), s = Math.sin(th);
+      const kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+      const kx = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+      return [0, 1, 2].map(i => h0[i] + v[i] * c + kx[i] * s + k[i] * kv * (1 - c));
+    };
+    /* down and out: the sense that lowers the free edge's middle */
+    const mid = lf.grid[lf.grid.length >> 1][lf.free];
+    const th = (rot(mid, 0.1)[2] < rot(mid, -0.1)[2] ? 1 : -1) * DOOR_ANGLE * o;
+    const P = lf.grid.map(row => row.map(p => rot(p, th)));
+    for (let i = 0; i < P.length - 1; i++)
+      for (let j = 0; j < P[i].length - 1; j++) {
+        let q = [P[i][j], P[i][j + 1], P[i + 1][j + 1], P[i + 1][j]];
+        let ps = q.map(project);
+        if (ps.some(p => !p)) continue;
+        const cr = (ps[1].x - ps[0].x) * (ps[2].y - ps[0].y) - (ps[1].y - ps[0].y) * (ps[2].x - ps[0].x);
+        if (cr < 0) { q = q.reverse(); ps = ps.reverse(); }   // the side facing the camera
+        const [a, b, c] = q, ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+        const nl = Math.hypot(...n) || 1, [nF, nR, nU] = rotateNormal(n.map(v => v / nl));
+        faces.push({ ps, br: litBr(nF, nR, nU, 0.18), spec: 0, grad: null, col,
+          avgD: ps.reduce((t, p) => t + p.d, 0) / ps.length, part: 'gear doors' });
+      }
+  }
+}
+
 /* The gear doors' seams (geo.gearDoorSeams, from gear.doors): each piece filed under the skin
    face it lies on — the sink pattern of the decals and windows — so it is painted with its
    face, clipped to it: a face culled or behind another takes its seam with it. The closed
@@ -25,6 +76,30 @@ export function collectGearDoorSeams(rc, sink) {
       const s = project(q.p);
       if (s && prev) { add(prev.fi, prev.s, s); if (q.fi !== prev.fi) add(q.fi, prev.s, s); }
       prev = s ? { s, fi: q.fi } : null;
+    }
+  }
+  /* an open leaf's opening: dark, painted with the skin faces beneath it, clipped to each */
+  const g = _gearTravel();
+  for (const lf of rc.wbGeo.gearDoorLeaves ?? []) {
+    if (leafOpen(lf.open, g) <= 0) continue;
+    const ring = [...lf.grid.map(r => r[r.length - 1]), ...lf.grid.map(r => r[0]).reverse()].map(project);
+    if (ring.some(p => !p)) continue;
+    for (const fi of lf.under) {
+      const paint = () => {
+        const wp = F_[fi].map(vi => pts[vi]);
+        if (wp.length < 3 || wp.some(p => !p)) return;
+        if (partColoursOn()) paintLate('gear bay', 'fuselage');
+        ctx.save();
+        ctx.beginPath(); ctx.moveTo(wp[0].x, wp[0].y);
+        for (let k = 1; k < wp.length; k++) ctx.lineTo(wp[k].x, wp[k].y);
+        ctx.closePath(); ctx.clip();
+        ctx.beginPath(); ctx.moveTo(ring[0].x, ring[0].y);
+        for (let k = 1; k < ring.length; k++) ctx.lineTo(ring[k].x, ring[k].y);
+        ctx.closePath(); ctx.fillStyle = 'rgba(14,16,20,0.97)'; ctx.fill();
+        ctx.restore();
+      };
+      if (!sink.has(fi)) sink.set(fi, []);
+      sink.get(fi).push(paint);
     }
   }
   for (const [fi, segs] of byFace) {
@@ -357,6 +432,8 @@ export function drawLandingGear(rc) {
        gear.nose: { x (station), len, tireR, wheelSpacing, tireW }                */
   const _gC   = S.aircraft?.gear ?? {};
   const _gwR  = _wbGeo?.r ?? _r;
+  const _leafBays = new Set((_wbGeo?.gearDoorLeaves ?? []).map(l => l.name));
+  if (!isRocket) _pushDoorLeaves(rc);
   const _gNx  = _gC.nose?.x   ?? 0.009;
   const _gNl  = _gC.nose?.len ?? 0.0022;
   const _gMx  = _gC.main?.x   ?? -0.001;
@@ -490,14 +567,16 @@ export function drawLandingGear(rc) {
         const _yStr = sign * _gwR * 0.90;               // fairing edge — big door stays on the fairing
         const _yLeg = sign * _gMy;                      // strut (leg door reaches out to here)
         const _aIn  = Math.abs(_yIn);
-        /* (a) dark well cutout — the full well opening, centreline out to the strut */
-        _curvedPanel(_gMx+_wL, _gMx-_wL, _yIn, _yLeg,
+        /* (a) dark well cutout — the full well opening, centreline out to the strut.
+           (a) and (b) give way to a measured bay with leaves (_pushDoorLeaves). */
+        const _mOld = !_leafBays.has('main');
+        if (_mOld) _curvedPanel(_gMx+_wL, _gMx-_wL, _yIn, _yLeg,
           (x,y) => _nz([x, y, _bodyLowerZ(x,y)], 0.00002),
           'rgba(10,12,16,0.96)', 'rgba(0,0,0,0.80)', 1e-6);
         /* (b) big bay door — curved panel hinged at _yIn; conforms to the fairing
            when closed (_bθ=0) and rotates rigidly down about the hinge when open.
            Suppressed when gear.main.bayDoors === false (737: exposed main wheels). */
-        if (_mBay) _curvedPanel(_gMx+_wL, _gMx-_wL, _yIn, _yStr, (x,y) => {
+        if (_mBay && _mOld) _curvedPanel(_gMx+_wL, _gMx-_wL, _yIn, _yStr, (x,y) => {
           const zH = _bodyLowerZ(x, _yIn), zc = _bodyLowerZ(x, y);
           const ay = Math.abs(y) - _aIn, dz = zc - zH;
           const L = Math.hypot(ay, dz), φ = Math.atan2(dz, ay);
@@ -518,8 +597,10 @@ export function drawLandingGear(rc) {
          many real airliners (e.g. "ME" of HB-JME on the nose-gear door). */
       const _regTag = (S.aircraft?.registration ?? '').replace(/[^A-Za-z0-9]/g, '').slice(-2).toUpperCase();
       const _nF = _gNx + _nTR * 1.9, _nA = _gNx - _nTR * 1.9;
-      _drawBayDoor(_nF, _nA,  0.0003,  _gwR * 0.46, _dCol, _regTag);
-      _drawBayDoor(_nF, _nA, -0.0003, -_gwR * 0.46, _dCol);
+      if (!_leafBays.has('nose')) {   // a measured bay with leaves draws its own (_pushDoorLeaves)
+        _drawBayDoor(_nF, _nA,  0.0003,  _gwR * 0.46, _dCol, _regTag);
+        _drawBayDoor(_nF, _nA, -0.0003, -_gwR * 0.46, _dCol);
+      }
     }
     if (!_gearTires) {
       /* Nose strut — upper barrel (dark metal) + lower polished piston, real 3-D */

@@ -1254,10 +1254,11 @@ export function _buildWB(np, opts = {}) {
       ..._rootCut,                                                     // where the wing is
     ]);
 
-  /* The gear doors' seams on the skin (gear.doors) — painted by the canvas with their faces */
-  const gearDoorSeams = np.gearDoors?.length ? _gearDoorSeams(np.gearDoors, V_, F_, FC_, parts) : null;
+  /* The gear bays (gear.doors): the doors' seams on the skin and the leaves' panels */
+  const _bays = np.gearDoors?.length ? _gearBays(np.gearDoors, V_, F_, FC_, parts) : null;
+  const gearDoorSeams = _bays?.seams ?? null, gearDoorLeaves = _bays?.leaves ?? null;
 
-  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, fanDiscs, gearDoorSeams, ey: np.ey, ez, wing: w, wzShift,
+  return { V_, F_, FC_, E_, SE_, SL_, b, r, rb, cabinWin, cabinDoor, rudderRim, finFaces, wingFaces, parts, covered, fanDiscs, gearDoorSeams, gearDoorLeaves, ey: np.ey, ez, wing: w, wzShift,
     winFwdRi: np.winFwdRi, winAftRi: np.winAftRi,
     winSiInner: np.winSiInner, winSiOuter: np.winSiOuter,
     cockpitPanels: np.cockpitPanels, cockpitPanelR: np.cockpitPanelR, cockpitMask: np.cockpitMask, frontWin: _frontWin,
@@ -1550,16 +1551,21 @@ function _cabinWindowSpots(cw, rings) {
     return { x, y: ry * Math.sin(t), z: cw.z + upMid * Math.sin(th), hw, hh: hArc * Math.sin(th) };
   });
 }
-/* The gear doors' seams (gear.doors): each door's edge as the side view draws it, (x, z),
-   put onto the skin on both sides — at station x, the outermost point of the skin's lower
-   half at height z. Each sample keeps the skin face it lies on, so the canvas paints every
-   piece with its face (culled with it, hidden with it). The drawing's belly and ours differ
-   by centimetres: the outline's ends lie on the belly line, so their offset to our keel is
-   spread along the outline. Skin: the tube's (and the skin cuts') fuselage and radome faces.
-   A door with `inboard` (NM from the centreline) is one of a pair that doesn't meet under
-   the keel: its edges stop at that line, and its inboard edge runs along it, closing the
-   outline. Returns [{ name, side, pts: [{ p: [x, y, z], fi }] }]. */
-function _gearDoorSeams(doors, V_, F_, FC_, parts) {
+/* The gear bays (gear.doors): each bay's opening as the DWG's side view draws it — its edge
+   on the skin, (x, z), the ends on the belly line — put onto the skin on both sides: at
+   station x, the outermost point of the skin's lower half at height z. The drawing's belly
+   and ours differ by centimetres: the outline's ends lie on the belly line, so their offset
+   to our keel is spread along it. Skin: the tube's (and the skin cuts') fuselage and radome
+   faces. A bay with `inboard` (NM from the centreline) holds one of a pair of doors that
+   don't meet under the keel: its edges stop there and its inboard edge runs along it;
+   without it the two sides' doors meet on the centreline (a joint along it).
+   `leaves` divide a bay fore and aft (`to`: where a leaf ends, x) — each a door per side,
+   hinged on the drawn edge or on the inboard line (`hinge`), `open` 'moving' or 'down'.
+   Returns { seams: [{ name, side, pts: [{ p, fi }] }] — every sample on the skin face it
+   lies on, for the canvas to paint it with that face —, leaves: [{ name, leaf, side, open,
+   grid (rows fore → aft of points inner → edge, closed), hinge [p, p], free (the grid
+   column of the free edge), under (the skin faces beneath) }] }. */
+function _gearBays(doors, V_, F_, FC_, parts) {
   const tubeEnd = parts.length ? parts[0].from : F_.length;
   const cutsFrom = parts.find(p => p.name === 'skin cuts')?.from ?? F_.length;
   const skin = [];
@@ -1623,9 +1629,19 @@ function _gearDoorSeams(doors, V_, F_, FC_, parts) {
     return best;
   };
   const step = 0.1 / 1852;   // a sample every 10 cm along the outline
-  const out = [];
-  for (const { name, outline, inboard } of doors) {
+  const seams = [], leaves = [];
+  const along = (x0, x1, w, side, name) => {   // a seam along |y| = w from x0 to x1
+    const n = Math.max(1, Math.ceil(Math.abs(x1 - x0) / step)), pts = [];
+    for (let j = 0; j <= n; j++) {
+      const x = x0 + (x1 - x0) * j / n, q = atY(x, w, side, section(x, side));
+      if (q) pts.push(q);
+    }
+    if (pts.length > 1) seams.push({ name, side, pts });
+  };
+  for (const bay of doors) {
+    const { name, outline, inboard } = bay;
     if (!(outline?.length >= 2)) continue;
+    const inner = inboard ?? 0;
     for (const side of [1, -1]) {
       const e0 = outline[0], e1 = outline[outline.length - 1];
       const off0 = e0[1] - keel(section(e0[0], side)), off1 = e1[1] - keel(section(e1[0], side));
@@ -1641,7 +1657,9 @@ function _gearDoorSeams(doors, V_, F_, FC_, parts) {
           if (q) pts.push(q);
         }
       }
-      if (inboard != null && pts.length) {   // the inboard edge, from the outline's end back to its start
+      if (!pts.length) continue;
+      const edge = pts.slice();
+      if (inboard != null) {   // the inboard edge, from the outline's end back to its start
         const xs = pts[pts.length - 1].p[0], xe = pts[0].p[0];
         const n = Math.max(1, Math.ceil(Math.abs(xe - xs) / step));
         for (let j = 1; j <= n; j++) {
@@ -1649,10 +1667,59 @@ function _gearDoorSeams(doors, V_, F_, FC_, parts) {
           if (q) pts.push(q);
         }
       }
-      out.push({ name, side, pts });
+      seams.push({ name, side, pts });
+      const xF = Math.max(...edge.map(q => q.p[0])), xA = Math.min(...edge.map(q => q.p[0]));
+      if (inboard == null && side === 1) along(xF, xA, 0, side, name + ' centreline');
+      if (!bay.leaves?.length) continue;
+      /* the edge's outermost point at x, between the samples either side of it */
+      const edgeAt = x => {
+        let best = null;
+        for (let k = 0; k < edge.length - 1; k++) {
+          const a = edge[k], b = edge[k + 1];
+          if ((a.p[0] - x) * (b.p[0] - x) > 0) continue;
+          const t = a.p[0] === b.p[0] ? 0 : (x - a.p[0]) / (b.p[0] - a.p[0]);
+          const y = a.p[1] + t * (b.p[1] - a.p[1]), z = a.p[2] + t * (b.p[2] - a.p[2]);
+          if (!best || side * y > side * best.p[1]) best = { p: [x, y, z], fi: t < 0.5 ? a.fi : b.fi };
+        }
+        return best;
+      };
+      let x0 = xF;
+      bay.leaves.forEach((leaf, li) => {
+        const x1 = leaf.to ?? xA;
+        if (leaf.to != null) {   // the joint to the next leaf, across from the edge to the inner line
+          const e = edgeAt(x1), segs = section(x1, side), jp = [];
+          if (e) for (let j = 0; j <= 8; j++) {
+            const w = Math.abs(e.p[1]) + (inner - Math.abs(e.p[1])) * j / 8, q = atY(x1, w, side, segs);
+            if (q) jp.push(q);
+          }
+          if (jp.length > 1) seams.push({ name: name + ' joint', side, pts: jp });
+        }
+        const nx = Math.max(2, Math.ceil(Math.abs(x0 - x1) / (0.25 / 1852))), nu = 4, grid = [], under = new Set();
+        for (let i = 0; i <= nx; i++) {
+          /* the edge read a hair inside the leaf: at a step or the bay's end the edge is upright */
+          const x = x0 + (x1 - x0) * i / nx, xi = x + (x1 - x0) * (i === 0 ? 1e-3 : i === nx ? -1e-3 : 0);
+          const ei = edgeAt(xi), e = ei && { p: [x, ei.p[1], ei.p[2]], fi: ei.fi }, segs = section(x, side), row = [];
+          if (!e) return;
+          for (let j = 0; j <= nu; j++) {
+            const q = j === nu ? e : atY(x, inner + (Math.abs(e.p[1]) - inner) * j / nu, side, segs) ?? e;
+            row.push(q.p); under.add(q.fi);
+          }
+          grid.push(row);
+        }
+        for (const q of pts) if (q.p[0] <= x0 && q.p[0] >= x1) under.add(q.fi);
+        /* the hinge runs fore and aft, parallel to the centreline: at the inboard line, or at
+           the edge's median distance out (the outline curves in at the bay's ends) — on the
+           skin at the leaf's two ends */
+        const inb = bay.hinge === 'inboard';
+        const ys = grid.map(r => Math.abs(r[nu][1])).sort((p, q) => p - q), wH = inb ? inner : ys[ys.length >> 1];
+        const hp = (row, x) => atY(x, wH, side, section(x, side))?.p ?? row[inb ? 0 : nu];
+        leaves.push({ name, leaf: li, side, open: leaf.open, grid, under: [...under],
+          hinge: [hp(grid[0], grid[0][0][0]), hp(grid[nx], grid[nx][0][0])], free: inb ? nu : 0 });
+        x0 = x1;
+      });
     }
   }
-  return out;
+  return { seams, leaves };
 }
 
 function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {

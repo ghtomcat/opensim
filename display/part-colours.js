@@ -25,7 +25,7 @@ export const GROUP = {
   wing: 'wing', winglet: 'wing', 'flap-track pods': 'wing',
   tail: 'tail', fin: 'tail', stabiliser: 'tail',
   nacelle: 'nacelle', engine: 'nacelle', 'core nozzle': 'nacelle', spinner: 'nacelle', 'engine interior': 'nacelle',
-  pylon: 'pylon',
+  pylon: 'pylon', 'gear doors': 'fuselage',
 };
 /* distinct, fixed colours for the parts one meets; others get one from the hash */
 const FIXED = {
@@ -33,7 +33,7 @@ const FIXED = {
   'cockpit glass': [30, 40, 110], 'belly fairing': [40, 170, 160], 'dorsal fillet': [150, 220, 120],
   wing: [235, 140, 40], winglet: [250, 190, 60], 'flap-track pods': [60, 210, 230],
   tail: [60, 170, 60], nacelle: [150, 70, 200], 'core nozzle': [100, 40, 140], spinner: [200, 160, 240],
-  pylon: [240, 230, 60], overlay: [140, 90, 50],
+  pylon: [240, 230, 60], overlay: [140, 90, 50], 'gear doors': [200, 80, 60],
 };
 const _byKey = new Map(), _byRgb = new Map();
 const _rgbKey = c => c.join(',');

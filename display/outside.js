@@ -1620,6 +1620,7 @@ function _drawWireframe(canvas, acPitchDeg, acRollDeg, camBack, camUp, camSide, 
   /* a face's part: the builder's marks (geo.parts), else its colour class */
   const _partsOf = _wbGeo?.parts ?? [];
   const label = f => {
+    if (f.part) return f.part;            // a face a pass names (the gear doors' leaves)
     if (f.fi == null) return 'overlay';   // a draw pass's face (gear, a drawn pylon, pods …)
     let n = null; for (const p of _partsOf) if (p.from <= f.fi) n = p.name;
     return n ?? _PART_COL[f.fc] ?? `colour ${f.fc}`;

@@ -564,9 +564,24 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    the floating closed panels are gone for an aircraft with `gear.doors`. A door with
    `inboard` is one of a pair that doesn't meet under the keel: its edges stop at that
    distance from the centreline and its inboard edge runs along it (the A350's main
-   doors, about a tyre diameter apart — from photos; the side view can't show it). The
-   open state (the bay, the swinging doors) is still the gear pass's; the main gear's leg
-   doors are not in the drawing. Cost within the bench's
+   doors, about a tyre diameter apart — from photos; the side view can't show it).
+   **The open state (2026-12-27).** A bay's `leaves` divide it fore and aft (`to`, the x
+   where a leaf ends; a joint seam there), each a door per side hinged on the drawn edge
+   or the inboard line (`hinge`), and say only which kind of door it is: `open: 'moving'`
+   (open while the gear moves, closed up and down) or `'down'` (open while the gear is
+   out). The timing is one base sequence in code for every aircraft (`leafOpen`,
+   outside-gear-draw.js): the doors open over the first 10 % of the travel, the 'moving'
+   ones close over the last 10 %, retraction backwards. The builder gives each leaf its
+   skin panel as a grid, its hinge and the skin faces beneath it; while a leaf is open the
+   gear pass turns the panel rigidly 90° (× the opening) about the hinge — fore and aft,
+   parallel to the centreline, at the edge's median distance out — down and out, as
+   real faces (part `gear doors`, both sides drawn), and the opening is painted dark with
+   the skin faces beneath it, like the seams. The A350 (Markus, from photos): the nose's
+   forward leaves 'moving', its rear doors 'down' (on the airframe, open while the gear
+   is out); the main doors hinged inboard, 'moving'. A bay with leaves drops the old
+   panels (the main bay keeps its old leg door until step 3). Not yet: the legs waiting
+   for the doors (they still travel over the whole cycle), the main gear's leg doors
+   (not in the drawing). Cost within the bench's
    noise (±1 ms).
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
