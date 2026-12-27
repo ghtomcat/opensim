@@ -582,9 +582,17 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    the skin faces beneath it, like the seams. The A350 (Markus, from photos): the nose's
    forward leaves 'moving', its rear doors 'down' (on the airframe, open while the gear
    is out); the main doors hinged inboard, 'moving'. A bay with leaves drops the old
-   panels (the main bay keeps its old leg door until step 3). Not yet: the main gear's
-   leg doors (not in the drawing). Cost within the bench's
+   panels (the main bay keeps its old leg door until step 3). Cost within the bench's
    noise (±1 ms).
+   A door hinged in the wing (`on: 'wing'`, `_wingDoor`): its hinge fore and aft at
+   |y| = `hingeY` from `x[0]` to `x[1]`; closed it lies on the wing's lower skin inboard
+   of the hinge, `depth` wide (seams on the wing faces, as on the fuselage); open it hangs
+   below the hinge, splayed outboard of upright by the leaf's `splayDeg` — the leaf's turn
+   (`angle`) is derived from closed to open, not a right angle (100° on the A350, the
+   dihedral tilting the closed door). The A350's small door over the main leg's top
+   (Markus, 2026-12-27; fore and aft from the AC doc's ground-clearance side view, hinge,
+   depth and splay from a photo of F-WWCF), 'down'; checked against the photo. Not yet:
+   the big leg door, fixed to the strut — it needs the leg to turn about its trunnion.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder

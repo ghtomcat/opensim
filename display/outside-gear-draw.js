@@ -33,7 +33,7 @@ function _pushDoorLeaves(rc) {
     };
     /* down and out: the sense that lowers the free edge's middle */
     const mid = lf.grid[lf.grid.length >> 1][lf.free];
-    const th = (rot(mid, 0.1)[2] < rot(mid, -0.1)[2] ? 1 : -1) * DOOR_ANGLE * o;
+    const th = (rot(mid, 0.1)[2] < rot(mid, -0.1)[2] ? 1 : -1) * (lf.angle ?? DOOR_ANGLE) * o;
     const P = lf.grid.map(row => row.map(p => rot(p, th)));
     for (let i = 0; i < P.length - 1; i++)
       for (let j = 0; j < P[i].length - 1; j++) {

@@ -1639,6 +1639,7 @@ function _gearBays(doors, V_, F_, FC_, parts) {
     if (pts.length > 1) seams.push({ name, side, pts });
   };
   for (const bay of doors) {
+    if (bay.on === 'wing') { _wingDoor(bay, V_, F_, parts, seams, leaves); continue; }
     const { name, outline, inboard } = bay;
     if (!(outline?.length >= 2)) continue;
     const inner = inboard ?? 0;
@@ -1720,6 +1721,77 @@ function _gearBays(doors, V_, F_, FC_, parts) {
     }
   }
   return { seams, leaves };
+}
+
+/* A door hinged in the wing's lower skin (gear.doors[] with on: 'wing'): its hinge runs fore
+   and aft at |y| = hingeY from x[0] to x[1]; closed, the door lies on the skin inboard of
+   the hinge, depth wide; open it hangs below the hinge, splayed outboard of the upright by
+   the leaf's splayDeg — the turn from closed to open is that angle, not a right angle.
+   Pushes its seams (the closed outline, each sample on the wing face it lies on) and a
+   leaf per side, in _gearBays' shapes. */
+function _wingDoor(bay, V_, F_, parts, seams, leaves) {
+  const wi = parts.findIndex(p => p.name === 'wing');
+  if (wi < 0) return;
+  const from = parts[wi].from, to = parts[wi + 1]?.from ?? F_.length;
+  const inPoly = (f, x, y) => {
+    let c = false;
+    for (let i = 0, j = f.length - 1; i < f.length; j = i++) {
+      const [xi, yi] = V_[f[i]], [xj, yj] = V_[f[j]];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  /* the wing's lower skin at (x, y): the lowest face above the point in plan */
+  const skinAt = (x, y) => {
+    let best = null;
+    for (let i = from; i < to; i++) {
+      const f = F_[i];
+      if (f.length < 3 || !inPoly(f, x, y)) continue;
+      const a = V_[f[0]], b = V_[f[1]], c = V_[f[2]];
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      if (Math.abs(n[2]) < 1e-15) continue;
+      const z = a[2] - (n[0] * (x - a[0]) + n[1] * (y - a[1])) / n[2];
+      if (!best || z < best.p[2]) best = { p: [x, y, z], fi: i };
+    }
+    return best;
+  };
+  const [xF, xA] = bay.x, wH = bay.hingeY, wI = bay.hingeY - bay.depth;
+  const step = 0.1 / 1852, splay = (bay.leaves?.[0]?.splayDeg ?? 0) * Math.PI / 180;
+  for (const side of [1, -1]) {
+    /* the closed outline: hinge (fore → aft), aft edge, inner edge (aft → fore), fore edge */
+    const corners = [[xF, wH], [xA, wH], [xA, wI], [xF, wI], [xF, wH]], pts = [];
+    for (let k = 0; k < corners.length - 1; k++) {
+      const [xa, wa] = corners[k], [xb, wb] = corners[k + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(xb - xa, wb - wa) / step));
+      for (let j = k === 0 ? 0 : 1; j <= n; j++) {
+        const q = skinAt(xa + (xb - xa) * j / n, side * (wa + (wb - wa) * j / n));
+        if (q) pts.push(q);
+      }
+    }
+    if (pts.length > 1) seams.push({ name: bay.name, side, pts });
+    if (!bay.leaves?.length) continue;
+    const nx = Math.max(2, Math.ceil(Math.abs(xF - xA) / (0.25 / 1852))), nu = 4, grid = [], under = new Set();
+    for (let i = 0; i <= nx; i++) {
+      const x = xF + (xA - xF) * i / nx, row = [];
+      for (let j = 0; j <= nu; j++) {
+        const q = skinAt(x, side * (wI + (wH - wI) * j / nu));
+        if (!q) return;
+        row.push(q.p); under.add(q.fi);
+      }
+      grid.push(row);
+    }
+    const hinge = [grid[0][nu], grid[nx][nu]];
+    /* the turn: from the closed door's direction (hinge → inner edge, across the hinge) to the
+       open one (down, splayed outboard) */
+    const h = grid[nx >> 1][nu], m = grid[nx >> 1][0];
+    const ax = [hinge[1][0] - hinge[0][0], hinge[1][1] - hinge[0][1], hinge[1][2] - hinge[0][2]];
+    const al = Math.hypot(...ax), k = ax.map(v => v / al);
+    const perp = v => { const d = v[0] * k[0] + v[1] * k[1] + v[2] * k[2]; const r = v.map((c, i) => c - d * k[i]); const l = Math.hypot(...r) || 1; return r.map(c => c / l); };
+    const dc = perp([m[0] - h[0], m[1] - h[1], m[2] - h[2]]), dO = perp([0, side * Math.sin(splay), -Math.cos(splay)]);
+    const angle = Math.acos(Math.max(-1, Math.min(1, dc[0] * dO[0] + dc[1] * dO[1] + dc[2] * dO[2])));
+    leaves.push({ name: bay.name, leaf: 0, side, open: bay.leaves[0].open, grid, under: [...under], hinge, free: 0, angle });
+  }
 }
 
 function _cutSkinRegions(V_, F_, FC_, rb, N, ringVF, regions) {
