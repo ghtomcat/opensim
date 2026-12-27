@@ -11,7 +11,7 @@
   "panel": "airbus",
   "autobrake": true,
   "livery": {
-    "swissCross": true,
+    "swissCross": false,
     "colors": [
       null,
       null,
@@ -223,6 +223,23 @@
             "d": "M 0,109 H 1700 V 858 H 0 Z",
             "fill": "rgb(200,16,46)"
           },
+          {
+            "d": "M 790,287 H 910 V 427 H 1050 V 547 H 910 V 687 H 790 V 547 H 650 V 427 H 790 Z",
+            "fill": "#ffffff"
+          }
+        ]
+      },
+      {
+        "surface": "winglet",
+        "note": "the tail's cross on the winglet's upper, flat part: a 0.6 m square, upright, at x -21.25 m, z 2.9 m (wing stations: there the winglet runs 20.6-21.9 m aft); one vertical placement maps onto both winglets, both faces",
+        "viewBox": "650 287 400 400",
+        "placement": [
+          [-0.011312095, 0.017386609, 0.001727862],
+          [-0.011636069, 0.017386609, 0.001727862],
+          [-0.011636069, 0.017386609, 0.001403888],
+          [-0.011312095, 0.017386609, 0.001403888]
+        ],
+        "elements": [
           {
             "d": "M 790,287 H 910 V 427 H 1050 V 547 H 910 V 687 H 790 V 547 H 650 V 427 H 790 Z",
             "fill": "#ffffff"

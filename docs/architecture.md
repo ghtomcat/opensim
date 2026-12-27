@@ -547,6 +547,10 @@ placing parts by eye. The method (reference build: `a340`; also `a350`, `b737max
    every visible face it overlaps on screen whose depth range takes in its centre, after
    that face's decals — so the glazing sits on the livery and what is nearer covers it;
    the wing test is gone. Cost on the bench: about 1.7 ms a frame (17.2 → 18.9 ms).
+   The A350's winglet cross is a livery decal too (surface `winglet`, the tail's cross
+   path, one upright placement on the winglet's flat upper part — both winglets, both
+   faces); `livery.swissCross` (the late cross at fixed legacy vertices, which no longer
+   fit the measured winglet) is off for it.
    The DWG-derived GLB has the fairing as a shell over the full fuselage circle: its
    bottom lobe is right, but its side wall stops 1.4–2.7 m below the axis in a flat ledge
    back to the circle (up to 0.7 m wide) — it is not fitted to the fuselage. The builder
